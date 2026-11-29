@@ -1,0 +1,50 @@
+{
+  "metadata": {
+    "description": "Receive requests, do the work, check it, and ask the owner to decide.",
+    "sample_queries": ["What is in tonight's review?"]
+  },
+  "llm_config": { "model_name": "example/small-model" },
+  "max_steps": 8,
+  "tools": [
+    {
+      "name": "desk",
+      "function": {
+        "description": "Takes the owner's requests and routes work to the worker and the verifier.",
+        "parameters": {
+          "type": "object",
+          "properties": { "request": { "type": "string", "description": "The request in plain language." } },
+          "required": ["request"]
+        }
+      },
+      "instructions": "You run the owner's desk. Facts come only from tool results.",
+      "allow": { "to_downstream": { "sly_data": ["requester_name"] } },
+      "tools": ["worker", "verifier"]
+    },
+    {
+      "name": "worker",
+      "function": {
+        "description": "Drafts the result for one request, with quotes as evidence.",
+        "parameters": {
+          "type": "object",
+          "properties": { "request": { "type": "string", "description": "Which request to work on." } },
+          "required": ["request"]
+        }
+      },
+      "instructions": "Draft the result. Quote the source for every claim.",
+      "tools": []
+    },
+    {
+      "name": "verifier",
+      "function": {
+        "description": "Checks a draft against each ask of the request.",
+        "parameters": {
+          "type": "object",
+          "properties": { "request": { "type": "string", "description": "The request and the draft to check." } },
+          "required": ["request"]
+        }
+      },
+      "instructions": "Report for each ask whether it is answered. Do not rewrite the draft.",
+      "tools": []
+    }
+  ]
+}

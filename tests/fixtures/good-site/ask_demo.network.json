@@ -1,0 +1,22 @@
+{
+  "metadata": {
+    "description": "Hand a request to the owner of this desk. Missing fields are asked for first.",
+    "sample_queries": ["Ask the owner to review a draft by Friday."]
+  },
+  "llm_config": { "model_name": "example/small-model" },
+  "tools": [
+    {
+      "name": "ask_demo",
+      "function": {
+        "description": "Turns a request into a complete card for the owner, asking for missing fields first.",
+        "parameters": {
+          "type": "object",
+          "properties": { "request": { "type": "string", "description": "The request in plain language." } },
+          "required": ["request"]
+        }
+      },
+      "instructions": "Ask for anything missing. Say the request is received, not done.",
+      "tools": []
+    }
+  ]
+}

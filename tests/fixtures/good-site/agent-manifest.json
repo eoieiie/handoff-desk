@@ -1,0 +1,33 @@
+{
+  "brand": "Demo Desk",
+  "networks": [
+    {
+      "name": "demo_desk",
+      "front_man": "desk",
+      "hocon": "./demo_desk.network.json",
+      "description": "The owner's desk: requests arrive, agents work and check, the owner decides.",
+      "sample_queries": ["What is in tonight's review?"]
+    },
+    {
+      "name": "ask_demo",
+      "front_man": "ask_demo",
+      "hocon": "./ask_demo.network.json",
+      "description": "Hand a request to the owner of this desk.",
+      "sample_queries": ["Ask the owner to review a draft by Friday."]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://openrouter.ai/api/v1",
+    "byok_router": "https://openrouter.ai/api/v1",
+    "mock": false
+  },
+  "allowed_peers": [],
+  "peer_policy": { "mode": "closed", "deny_origins": [], "note": "Local agents and page-local actions only." },
+  "deployment": { "mode": "static", "self_contained_runtime": true, "direct_byok": true },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": ["list_requests"]
+  }
+}
