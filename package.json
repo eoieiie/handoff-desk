@@ -1,0 +1,13 @@
+{
+  "name": "handoff-desk",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Desks on the open agentic web: agents ask in one shape, people decide once.",
+  "license": "Apache-2.0",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.mjs\"",
+    "check": "node --test \"tests/**/*.test.mjs\""
+  }
+}

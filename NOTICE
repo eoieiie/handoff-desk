@@ -1,0 +1,6 @@
+Handoff Desk
+Copyright 2026 Byeongjoo Hwang
+
+This product includes the browser runtime from cognizant-ai-labs/agentic-web
+(skills/agentify-website/runtime, Apache License 2.0), which is derived from
+cognizant-ai-lab/nsdeploy. See runtime/SOURCE.md and runtime/LICENSE.txt.
