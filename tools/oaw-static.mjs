@@ -80,7 +80,13 @@ export async function loadSite(dir) {
 
 const ok = (detail = "") => ({ ok: true, detail });
 const fail = (detail) => ({ ok: false, detail });
-const agentsOf = (network) => (Array.isArray(network.json?.tools) ? network.json.tools : []);
+// The official build adds one reference, {"name": "website_x", "toolbox": "website_x"}, for each website
+// action an agent lists. It points at an action the page registers, so it is data, not code.
+const isWebsiteReference = (agent, site) =>
+  Boolean(agent && agent.toolbox && agent.toolbox === agent.name && /^website_/.test(agent.name) && Object.keys(agent).length === 2
+    && (site?.manifest?.actions?.agentTools ?? []).includes(agent.name.slice("website_".length)));
+const allAgentsOf = (network) => (Array.isArray(network.json?.tools) ? network.json.tools : []);
+const agentsOf = (network, site) => allAgentsOf(network).filter((agent) => !isWebsiteReference(agent, site));
 const descriptionOf = (agent) => String(agent?.function?.description ?? agent?.description ?? "").trim();
 const isCoded = (agent) => Boolean(agent?.class || agent?.toolbox);
 const nonEmptyString = (value) => typeof value === "string" && value.trim().length > 0;
@@ -176,7 +182,8 @@ export const RULES = {
           problems.push(`${network.rel}: HOCON does not parse (${error.message})`);
           continue;
         }
-        if (!isDeepStrictEqual(parsed, network.json)) problems.push(`${network.rel} differs from its .hocon source`);
+        const published = { ...network.json, tools: agentsOf(network, site) };
+        if (!isDeepStrictEqual(parsed, published)) problems.push(`${network.rel} differs from its .hocon source`);
       }
       return problems.length ? fail(problems.join("; ")) : ok();
     },
@@ -216,7 +223,7 @@ export const RULES = {
       const problems = [];
       for (const network of site.networks) {
         const seen = new Set();
-        for (const agent of agentsOf(network)) {
+        for (const agent of agentsOf(network, site)) {
           const name = agent?.name;
           if (!nonEmptyString(name)) {
             problems.push(`${network.entry?.name}: an agent has no name`);
@@ -237,7 +244,7 @@ export const RULES = {
     check(site) {
       const problems = [];
       for (const network of site.networks) {
-        for (const agent of agentsOf(network)) {
+        for (const agent of agentsOf(network, site)) {
           const parameters = agent?.function?.parameters;
           const properties = parameters?.properties;
           if (parameters?.type !== "object" || !properties || typeof properties !== "object" || !Object.keys(properties).length) {
@@ -253,7 +260,7 @@ export const RULES = {
     check(site) {
       const problems = [];
       for (const network of site.networks) {
-        for (const agent of agentsOf(network)) {
+        for (const agent of agentsOf(network, site)) {
           for (const direction of ["to_downstream", "from_downstream", "to_upstream"]) {
             const problem = checkSlyRule(agent?.allow?.[direction]?.sly_data);
             if (problem) problems.push(`${agent.name}: allow.${direction}.sly_data ${problem}`);
@@ -269,7 +276,7 @@ export const RULES = {
       const problems = [];
       if (site.manifest?.coded_tools) problems.push("the manifest publishes a coded-tool bundle");
       for (const network of site.networks) {
-        for (const agent of agentsOf(network)) {
+        for (const agent of agentsOf(network, site)) {
           for (const key of ["class", "toolbox", "command"]) {
             if (agent?.[key] !== undefined) problems.push(`${agent.name}: has "${key}"`);
           }
@@ -359,7 +366,7 @@ export const RULES = {
       for (const network of site.networks) {
         if (!network.json) continue;
         const networkModel = network.json.llm_config?.model_name;
-        const agentsWithout = agentsOf(network).filter((a) => !isCoded(a) && !nonEmptyString(a?.llm_config?.model_name));
+        const agentsWithout = agentsOf(network, site).filter((a) => !isCoded(a) && !nonEmptyString(a?.llm_config?.model_name));
         if (!nonEmptyString(networkModel) && agentsWithout.length) problems.push(`${network.entry?.name}: no llm_config.model_name`);
       }
       return problems.length ? fail(problems.join("; ")) : ok();

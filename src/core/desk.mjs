@@ -12,7 +12,7 @@ import { scan } from "./privacy.mjs";
 import { runChecks, sourcesFor } from "./checks.mjs";
 import { validateCard, describeGaps, TAGS, cardMetrics, learnedRules } from "./card.mjs";
 import { planReview, estimateMinutes, calibrationFactor, DEFAULT_REVIEW } from "./review.mjs";
-import { buildReply } from "./handoff.mjs";
+import { buildReply, LIMITS } from "./handoff.mjs";
 import { verifyEvidence } from "./evidence.mjs";
 
 export class GateError extends Error {
@@ -23,11 +23,12 @@ export class GateError extends Error {
 }
 
 const SYSTEM = Object.freeze({ kind: "system", name: "desk" });
+export const emptyCompose = () => ({ to_id: null, title: "", text: "", done_when: "", deliverable: "", card: { situation: "", options: [], recommendation: { option: "", why: "" }, due: null, if_late: "" }, attachments: [], version: 0, updated_by: null });
 const str = (v) => (typeof v === "string" ? v.trim() : "");
 const fp8 = (fp) => fp.slice(0, 8);
 
-export const defaultSettings = (owner) => ({
-  review: { ...DEFAULT_REVIEW, tz: owner.tz ?? DEFAULT_REVIEW.tz },
+export const defaultSettings = (owner, published = null) => ({
+  review: { ...DEFAULT_REVIEW, tz: owner.tz ?? DEFAULT_REVIEW.tz, ...(published ?? {}) },
   private_words: [],
   references: [],
 });
@@ -43,21 +44,31 @@ export class Desk {
   /**
    * @param {{store: object, owner: {name: string, id: string, origin: string, tz?: string}, now?: () => Date, rng?: () => number}} options
    */
-  constructor({ store, owner, now = () => new Date(), rng = Math.random }) {
+  constructor({ store, owner, review = null, now = () => new Date(), rng = Math.random }) {
     this.store = store;
+    // The hours senders are told about. A static site cannot publish a change, so they stay as built.
+    this.published = review ? { time: review.time, cutoff: review.cutoff, tz: review.tz, minutes: review.minutes } : null;
     this.owner = owner;
     this.now = now;
     this.rng = rng;
     this.settings = null;
+    this.onChange = null; // the page listens here to redraw after any change
     this._last = null;
     this._tail = Promise.resolve();
   }
 
   async init() {
-    this.settings = (await this.store.get("settings", "main")) ?? defaultSettings(this.owner);
+    const saved = (await this.store.get("settings", "main")) ?? defaultSettings(this.owner, this.published);
+    this.settings = this._withPublished(saved);
     const log = await this.store.list("ledger");
     this._last = log.length ? log[log.length - 1] : null;
     return this;
+  }
+
+  _withPublished(settings) {
+    if (!this.published) return settings;
+    const { time, cutoff, tz } = this.published;
+    return { ...settings, review: { ...settings.review, time, cutoff, tz } };
   }
 
   _serial(fn) {
@@ -70,6 +81,7 @@ export class Desk {
     const entry = await makeEntry(this._last, { at: this.now().toISOString(), actor, type, item: item ? (item.id ?? item) : null, data });
     await this.store.put("ledger", String(entry.seq).padStart(8, "0"), entry);
     this._last = entry;
+    try { this.onChange?.(entry); } catch { /* a screen's error never stops the desk */ }
     return entry;
   }
 
@@ -169,7 +181,7 @@ export class Desk {
     const item = {
       id: p.id, dir: "in", status: "new", request: p, req_fp: fp, received_at: this.now().toISOString(),
       card_check: validateCard(p.card), flags: scan(all, { privateWords: this._words() }).map(({ kind, label }) => ({ kind, label })),
-      view: { version: 1, pending_tag: null, extras: {} }, draft: null, approval: null, reply_out: null, reply_in: null, correction_of: null,
+      view: { version: 1, pending_tag: null, extras: {} }, draft: null, verification: null, approval: null, reply_out: null, reply_in: null, correction_of: null,
     };
     await this._save(item);
     await this._log("received", item, { fp: fp8(fp), from: p.from.name });
@@ -201,6 +213,106 @@ export class Desk {
     await this._save(item);
     await this._log("opened_reply", item, { fp: fp8(fp), status: p.status, flagged: item.reply_in.flagged });
     return { ok: true, item, flagged: item.reply_in.flagged };
+  }
+
+  // ---- compose: the request being written before it is checked and staged ----------------------
+  // A person or the desk's agent fills the card. Attachments are the sender's own material, so
+  // only a person adds them: an agent cannot invent a source that a quote would then match.
+
+  async getCompose() {
+    return (await this.store.get("compose", "main")) ?? emptyCompose();
+  }
+
+  async saveCompose(patch, actor = { kind: "agent", name: "desk" }) {
+    const cur = await this.getCompose();
+    const p = patch ?? {};
+    const next = { ...cur, card: { ...cur.card } };
+    for (const key of ["to_id", "title", "text", "done_when", "deliverable"]) if (Object.hasOwn(p, key)) next[key] = typeof p[key] === "string" ? p[key] : "";
+    const c = p.card ?? {};
+    for (const key of ["situation", "if_late"]) if (Object.hasOwn(c, key)) next.card[key] = typeof c[key] === "string" ? c[key] : "";
+    if (Object.hasOwn(c, "due")) next.card.due = typeof c.due === "string" && c.due ? c.due : null;
+    if (Array.isArray(c.options)) next.card.options = c.options.slice(0, 8).map((o) => ({ id: str(o?.id), title: str(o?.title), changes: str(o?.changes) }));
+    if (c.recommendation && typeof c.recommendation === "object") next.card.recommendation = { option: str(c.recommendation.option), why: str(c.recommendation.why) };
+    const problems = [];
+    if (str(next.title).length > LIMITS.title) problems.push(`title is longer than ${LIMITS.title} characters`);
+    if (next.text.length > LIMITS.text) problems.push(`text is longer than ${LIMITS.text} characters`);
+    if (problems.length) return { ok: false, reason: "too_long", problems, message: describeGaps({ missing: [], problems }) };
+    next.version = cur.version + 1;
+    next.updated_by = actor.kind;
+    await this.store.put("compose", "main", next);
+    await this._log("compose_edited", null, { keys: Object.keys(p).concat(Object.keys(c).map((k) => `card.${k}`)), by: actor.name, version: next.version }, actor);
+    return { ok: true, compose: next, gaps: this.composeGaps(next) };
+  }
+
+  async addAttachment({ name, mime = "text/plain", text }, actor) {
+    this._human(actor, "attach material");
+    const cur = await this.getCompose();
+    const n = str(name);
+    if (!n || typeof text !== "string" || !text.trim()) return { ok: false, reason: "empty", message: "The file has no readable text." };
+    if (text.length > LIMITS.attachmentText) return { ok: false, reason: "too_long", message: `The file is longer than ${LIMITS.attachmentText} characters.` };
+    if (cur.attachments.length >= LIMITS.attachments && !cur.attachments.some((a) => a.name === n)) return { ok: false, reason: "too_many", message: `At most ${LIMITS.attachments} files.` };
+    const next = { ...cur, attachments: [...cur.attachments.filter((a) => a.name !== n), { name: n, mime: str(mime) || "text/plain", text }], version: cur.version + 1, updated_by: "human" };
+    await this.store.put("compose", "main", next);
+    await this._log("compose_attached", null, { name: n, characters: text.length }, actor);
+    return { ok: true, compose: next };
+  }
+
+  async removeAttachment(name, actor) {
+    this._human(actor, "remove material");
+    const cur = await this.getCompose();
+    const next = { ...cur, attachments: cur.attachments.filter((a) => a.name !== name), version: cur.version + 1, updated_by: "human" };
+    await this.store.put("compose", "main", next);
+    await this._log("compose_detached", null, { name }, actor);
+    return { ok: true, compose: next };
+  }
+
+  async clearCompose(actor) {
+    this._human(actor, "clear the request being written");
+    await this.store.put("compose", "main", emptyCompose());
+    await this._log("compose_cleared", null, {}, actor);
+    return { ok: true };
+  }
+
+  /** What is still missing before the request can be checked with the other desk. */
+  composeGaps(c) {
+    const missing = [];
+    if (!str(c.to_id)) missing.push("who it is for");
+    if (!str(c.title)) missing.push("a title");
+    if (!str(c.text)) missing.push("the request text");
+    const card = validateCard(c.card);
+    return { missing: [...missing, ...card.missing.map((m) => `card.${m}`)], problems: card.problems };
+  }
+
+  /** The whole request as the other desk's intake reads it. It travels as private context, never through a model. */
+  async composeArgs() {
+    const c = await this.getCompose();
+    return {
+      from_name: this.owner.name, from_desk_id: this.owner.id, from_desk: this.owner.origin,
+      title: c.title, text: c.text, done_when: c.done_when, deliverable: c.deliverable, card: c.card, attachments: c.attachments,
+    };
+  }
+
+  async discardOutgoing(id, actor) {
+    this._human(actor, "discard a request");
+    const item = await this._get(id);
+    if (item.dir !== "out" || item.status !== "staged") return { ok: false, reason: "not_waiting", message: "Only a request that is waiting for approval can be discarded." };
+    item.status = "discarded";
+    await this._save(item);
+    await this._log("discarded", item, {}, actor);
+    return { ok: true, item };
+  }
+
+  /** The verifier's check of a draft against what was asked. It advises; it approves nothing. */
+  async saveCheck(id, check, actor = { kind: "agent", name: "verifier" }) {
+    const item = await this._get(id);
+    if (item.dir !== "in" || !["accepted", "approved"].includes(item.status) || !item.draft) return { ok: false, reason: "no_draft", message: "There is no draft to check yet." };
+    const items = (Array.isArray(check?.items) ? check.items : []).slice(0, 12).map((x) => ({ ask: str(x?.ask).slice(0, 300), status: ["done", "partial", "not_done"].includes(x?.status) ? x.status : null, note: str(x?.note).slice(0, 300) }));
+    if (!items.length || items.some((x) => !x.ask || !x.status)) return { ok: false, reason: "shape", message: "List each ask with its status: done, partial or not_done." };
+    item.verification = { items, summary: str(check?.summary).slice(0, 400), by: actor.name, at: this.now().toISOString(), draft_version: item.draft.version };
+    await this._save(item);
+    const count = (s) => items.filter((x) => x.status === s).length;
+    await this._log("check_saved", item, { draft_version: item.draft.version, done: count("done"), partial: count("partial"), not_done: count("not_done") }, actor);
+    return { ok: true, item };
   }
 
   // ---- outgoing: a request prepared by an agent, approved by a person ------------------------
@@ -465,7 +577,7 @@ export class Desk {
 
   async setSettings(patch, actor) {
     this._human(actor, "change settings");
-    const next = { ...this.settings, ...patch, review: { ...this.settings.review, ...(patch.review ?? {}) } };
+    const next = this._withPublished({ ...this.settings, ...patch, review: { ...this.settings.review, ...(patch.review ?? {}) } });
     await this.store.put("settings", "main", next);
     this.settings = next;
     await this._log("settings_changed", null, { keys: Object.keys(patch) }, actor);
@@ -492,6 +604,7 @@ export class Desk {
 for (const name of [
   "openLink", "openFile", "stageOutgoing", "approveOutgoing", "releaseOutgoing", "undoOutgoing", "accept", "openCard", "cantDecide", "updateView",
   "saveDraft", "editDraft", "chooseOption", "decline", "releaseReply", "undoReply", "startCorrection", "setSettings", "importAll",
+  "saveCompose", "addAttachment", "removeAttachment", "clearCompose", "discardOutgoing", "saveCheck",
 ]) {
   const fn = Desk.prototype[name];
   Desk.prototype[name] = function queued(...args) {

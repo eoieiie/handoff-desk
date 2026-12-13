@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Desk</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="icon" href="data:,">
+  <script type="module" src="js/boot.js"></script>
+  <script type="module" src="site.js"></script>
+</head>
+<body>
+  <header class="top" id="top"></header>
+  <div class="layout">
+    <nav class="rail" id="rail" aria-label="Requests"></nav>
+    <main class="stage" id="stage" tabindex="-1"></main>
+    <aside class="assistant" id="assistant" aria-labelledby="assistant-heading">
+      <h2 id="assistant-heading">Assistant</h2>
+      <p class="assistant-note">It prepares; you decide. Your messages and the text it reads go to the model provider you choose below.</p>
+      <p id="assistant-status" role="status">Connecting the assistant. The desk works without it.</p>
+      <div id="agent-app">
+        <div data-ns-slot="header"></div>
+        <div data-ns-slot="chat"></div>
+        <details class="agents-trace"><summary>Which agent did what</summary><div data-ns-slot="agents"></div></details>
+        <div data-ns-slot="settings"></div>
+      </div>
+    </aside>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

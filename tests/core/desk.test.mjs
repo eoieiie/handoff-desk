@@ -351,3 +351,61 @@ test("TEXT-01c the original request never changes while a desk works on it", asy
   assert.deepEqual(goodRequest().card.options.length, 2);
   assert.equal(ADA.id, "desk_ada");
 });
+
+test("ASK-04c an agent writes the card, only a person attaches material, and the whole request reaches the intake without a model", async () => {
+  const w = await world();
+  const c = goodRequest().card;
+  assert.ok((await w.ben.getCompose()).version === 0);
+  const first = await w.ben.saveCompose({ to_id: "desk_ada", title: "Pick a venue", text: "Please compare the two halls.", card: { situation: c.situation, due: c.due } }, agent("desk"));
+  assert.equal(first.ok, true);
+  assert.ok(first.gaps.missing.includes("card.options") || first.gaps.missing.some((m) => m.startsWith("card.")));
+  await assert.rejects(() => w.ben.addAttachment({ name: "hall-quote.txt", text: "Deposit of 400." }, agent("desk")), GateError);
+  const att = await w.ben.addAttachment({ name: "hall-quote.txt", text: goodRequest().attachments[0].text }, Ben);
+  assert.equal(att.ok, true);
+  const full = await w.ben.saveCompose({ done_when: "Ben can book one venue", card: { options: c.options, recommendation: c.recommendation, if_late: c.if_late } }, agent("desk"));
+  assert.deepEqual(full.gaps, { missing: [], problems: [] });
+  const args = await w.ben.composeArgs();
+  assert.equal(args.attachments[0].text, goodRequest().attachments[0].text);
+  const prepared = await prepareHandoff(args, intakeFor(), { now: w.now(), rng: w.rng });
+  assert.equal(prepared.ok, true, JSON.stringify(prepared));
+  const staged = await w.ben.stageOutgoing({ payload: prepared.payload, hash: prepared.hash }, agent("desk"));
+  assert.equal(staged.item.status, "staged");
+  await assert.rejects(() => w.ben.getOutgoingLink(staged.item.id), GateError);
+  await assert.rejects(() => w.ben.discardOutgoing(staged.item.id, agent("desk")), GateError);
+  assert.equal((await w.ben.discardOutgoing(staged.item.id, Ben)).ok, true);
+  assert.equal((await w.ben.getItem(staged.item.id)).status, "discarded");
+  assert.deepEqual(await w.ben.verifyLedger(), { ok: true });
+  assert.equal((await w.ben.saveCompose({ title: "x".repeat(200) }, agent("desk"))).reason, "too_long");
+});
+
+test("EVID-03 the verifier's check is saved against the draft it saw, lists every ask, and is out of date after a new draft", async () => {
+  const w = await world();
+  const { id } = await sendRequest(w);
+  assert.equal((await w.ada.saveCheck(id, { items: [{ ask: "Deposit terms", status: "done" }] })).reason, "no_draft");
+  await w.ada.accept(id, Ada);
+  await w.ada.saveDraft(id, goodDraft());
+  assert.equal((await w.ada.saveCheck(id, { items: [] })).reason, "shape");
+  assert.equal((await w.ada.saveCheck(id, { items: [{ ask: "Deposit terms", status: "maybe" }] })).reason, "shape");
+  const ok = await w.ada.saveCheck(id, { items: [{ ask: "Deposit terms", status: "done", note: "Quote says 400, refundable until 14 February." }, { ask: "Parking", status: "not_done" }], summary: "One of two asks answered." });
+  assert.equal(ok.ok, true);
+  const item = await w.ada.getItem(id);
+  assert.equal(item.verification.draft_version, item.draft.version);
+  assert.equal(item.verification.by, "verifier");
+  await w.ada.saveDraft(id, goodDraft({ text: goodDraft().text + " Parking is not covered." }));
+  const later = await w.ada.getItem(id);
+  assert.ok(later.verification.draft_version < later.draft.version);
+  assert.ok((await w.ada.ledger()).some((e) => e.type === "check_saved" && e.data.not_done === 1));
+});
+
+test("RVW-01d the hours a sender was told stay as built, while the owner may change how many minutes to read", async () => {
+  const { Desk } = await import("../../src/core/desk.mjs");
+  const { MemoryStore } = await import("../../src/core/store.mjs");
+  const { ADA } = await import("./helpers.mjs");
+  const published = { time: "21:00", cutoff: "20:30", tz: "Asia/Seoul", minutes: 15 };
+  const d = await new Desk({ store: new MemoryStore(), owner: ADA, review: published }).init();
+  assert.deepEqual([d.settings.review.time, d.settings.review.cutoff, d.settings.review.minutes], ["21:00", "20:30", 15]);
+  await d.setSettings({ review: { time: "23:00", cutoff: "22:00", tz: "UTC", minutes: 25 } }, human("Ada"));
+  assert.deepEqual([d.settings.review.time, d.settings.review.cutoff, d.settings.review.tz, d.settings.review.minutes], ["21:00", "20:30", "Asia/Seoul", 25]);
+  const again = await new Desk({ store: d.store, owner: ADA, review: published }).init();
+  assert.deepEqual([again.settings.review.time, again.settings.review.minutes], ["21:00", 25]);
+});
