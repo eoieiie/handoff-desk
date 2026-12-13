@@ -219,3 +219,7 @@ body > dialog button { margin-right: 8px; }
   .assistant-review dl { grid-template-columns: 1fr; gap: 0; } .assistant-review dd { margin-bottom: 8px; }
   #agent-app.ns-composed-app [data-ns-slot="chat"] { height: 520px; }
 }
+
+/* The choice that was made is darker than the one that is recommended, even when they are the same one. */
+.option.chosen .letter, .option.rec.chosen .letter { background: var(--ink); }
+.badge.badge-chosen { border-color: var(--ink); background: var(--ink); color: #fff; }

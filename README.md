@@ -2,15 +2,15 @@
 
 **Agents ask once. People decide once. Nothing leaves without a click.**
 
-Each person has a desk: a static open agentic website with an assistant beside it. Requests from other people and their agents arrive in one shape, a decision card. The person decides in one pass, and a reply exists only after that decision, as a fingerprinted link or file that the person passes on.
+Each person has a desk: a static open agentic website with an assistant beside it. Requests from other people and their agents arrive in one shape, a decision card. The person decides in one pass, and the desk hands out a reply only after that decision, as a link or file that carries a fingerprint of the whole text and that the person passes on.
 
 - **One card.** The situation in a sentence, two to four choices and what each changes, a recommendation with its reason, a deadline, and what stops if it is late.
 - **Two desks, two origins.** Ada's desk and Ben's desk are built from one source and each publishes `agent-manifest.json` with two networks: `<owner>_desk` (assistant, worker, verifier) and `ask_<owner>` (the public intake other sites call).
-- **Code at the gate.** Fingerprints, card shape, quotes found word for word in the source, personal details, assistants talking to themselves, claims that work is finished, and the approval itself are plain code. No model decides what may leave.
+- **Code at the gate.** Fingerprints, card shape, quotes found in the source text, personal details, assistants talking to themselves, claims that work is finished, and the approval itself are plain code. No model decides what may leave.
 
 ## Try it in five minutes
 
-Hosted: Ada's desk and Ben's desk, [URL] and [URL]. To run it on your machine (Node 22 or newer, no install step):
+The two desks are linked from the project page. To run them on your machine (Node 22 or newer, no install step):
 
 ```sh
 npm run build                      # writes dist/ada and dist/ben
@@ -19,7 +19,7 @@ node tools/serve_pair.mjs dist     # Ada: http://127.0.0.1:4731  Ben: http://loc
 
 **Without a model key**
 
-1. On Ada's desk choose **Try an example request**, pick a choice, and read the checklist above the buttons. The reply is ready, and its link does not exist before you choose.
+1. On Ada's desk choose **Try an example request** and pick a choice with the buttons under the options. The reply is ready, and the desk hands out its link only after you choose.
 2. Choose **Write a request**, **Fill in an example**, **Prepare without the assistant**, read it, and approve it. Copy the link.
 3. On Ben's desk choose **Open a link**, paste it, decide, and copy the reply link. Open that on Ada's desk: the request is answered.
 4. Try **I can't decide yet** on a card, cut a link in half and open it, or open **Activity** to see the log check itself.
@@ -31,7 +31,7 @@ node tools/serve_pair.mjs dist     # Ada: http://127.0.0.1:4731  Ben: http://loc
 | An assistant can | Only the person can |
 |---|---|
 | list and read requests and see the review plan (`list_requests`, `read_request`, `review_plan`) | accept, decline or decide a card |
-| write a draft with quotes and run the code checks on it (`save_draft`, `check_draft`) | approve a reply or a request, which is what makes the link |
+| write a draft with quotes and run the code checks on it (`save_draft`, `check_draft`) | approve a reply or a request; the desk hands out the link only then |
 | record what a second assistant found when it compared the draft with what the request asked (`save_check`) | copy the link or save the file |
 | remake a card the reader called unclear, from the part that was missing (`update_view`) | add files to the request being written |
 | write the request for another desk and put it in the approval queue (`update_outgoing`, `stage_request`) | |
