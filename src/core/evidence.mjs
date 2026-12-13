@@ -15,6 +15,40 @@ const normalize = (text) =>
 const MIN_QUOTE_CHARS = 12;
 const URL_RE = /https?:\/\/[^\s<>"')\]]+/gi;
 
+/** A text cut into its lines and sentences, each tidied the same way as the text itself. */
+const linesOf = (text) =>
+  String(text ?? "")
+    .split(/\r?\n|(?<=[.!?])\s+/)
+    .map(normalize)
+    .filter(Boolean);
+
+const wordSet = (text) => new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+
+/**
+ * The line of the material that says the most like a quote that is not in it, so a person can read the two
+ * side by side. It only counts shared words, so it never needs a model. It looks in the source the quote named first.
+ * @returns {{source: string, label: string, line: string} | null}
+ */
+export function closestLine(quote, sources, sourceId = null) {
+  const wanted = wordSet(normalize(quote));
+  if (wanted.size < 2) return null;
+  const search = (pool) => {
+    let best = null;
+    for (const s of pool) {
+      for (const line of s.lines ?? linesOf(s.text)) {
+        const have = wordSet(line);
+        let shared = 0;
+        for (const w of wanted) if (have.has(w)) shared += 1;
+        const score = shared / wanted.size;
+        if (shared >= 2 && (!best || score > best.score || (score === best.score && line.length < best.line.length))) best = { score, source: s.id, label: s.label, line };
+      }
+    }
+    return best && best.score >= 0.4 ? { source: best.source, label: best.label, line: best.line } : null;
+  };
+  const named = sourceId ? sources.filter((s) => s.id === sourceId) : [];
+  return (named.length ? search(named) : null) ?? search(sources);
+}
+
 /**
  * Sources are every text the reply may lean on.
  * @param {{request?: string, attachments?: {name: string, text: string}[], references?: {name: string, text: string}[]}} parts
@@ -22,9 +56,9 @@ const URL_RE = /https?:\/\/[^\s<>"')\]]+/gi;
  */
 export function buildSources({ request = "", attachments = [], references = [] } = {}) {
   return [
-    { id: "request", label: "the request", text: normalize(request) },
-    ...attachments.map((a) => ({ id: `attachment:${a.name}`, label: `attachment ${a.name}`, text: normalize(a.text) })),
-    ...references.map((r) => ({ id: `reference:${r.name}`, label: `reference ${r.name}`, text: normalize(r.text) })),
+    { id: "request", label: "the request", text: normalize(request), lines: linesOf(request) },
+    ...attachments.map((a) => ({ id: `attachment:${a.name}`, label: `attachment ${a.name}`, text: normalize(a.text), lines: linesOf(a.text) })),
+    ...references.map((r) => ({ id: `reference:${r.name}`, label: `reference ${r.name}`, text: normalize(r.text), lines: linesOf(r.text) })),
   ];
 }
 
@@ -46,7 +80,7 @@ export function verifyEvidence(evidence, sources) {
     if (item.kind === "quote") {
       if (needle.length < MIN_QUOTE_CHARS && needle.split(" ").length < 3) return { ...item, ok: false, reason: "too_short" };
       const hit = pool.find((s) => s.text.includes(needle));
-      return hit ? { ...item, ok: true, source: hit.id } : { ...item, ok: false, reason: "not_in_source" };
+      return hit ? { ...item, ok: true, source: hit.id } : { ...item, ok: false, reason: "not_in_source", closest: closestLine(item.text, sources, item.source) };
     }
     const hit = pool.find((s) => (s.text.match(URL_RE) ?? []).some((u) => u.replace(/[.,;]+$/, "") === needle));
     return hit ? { ...item, ok: true, source: hit.id } : { ...item, ok: false, reason: "not_in_source" };

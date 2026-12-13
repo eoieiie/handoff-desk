@@ -25,7 +25,7 @@ const EVIDENCE = {
 const clip = (s, n) => (String(s ?? "").length > n ? String(s).slice(0, n) : String(s ?? ""));
 const describeChecks = (checks) => ({
   summary: summarizeChecks(checks),
-  quotes: checks.evidence.items.map((e) => ({ text: clip(e.text, 80), ok: e.ok, reason: e.ok ? undefined : e.reason, source: e.source })),
+  quotes: checks.evidence.items.map((e) => ({ text: clip(e.text, 80), ok: e.ok, reason: e.ok ? undefined : e.reason, source: e.source, closest_line: e.closest?.line ? clip(e.closest.line, 160) : undefined })),
   personal_details: checks.privacy.map((p) => p.label),
   inner_voice: checks.inner.map((x) => x.text),
   completion_claims: checks.claims.map((x) => x.text),
@@ -241,6 +241,7 @@ class SiteActions {
         if (!handoff?.payload) return { ok: false, reason: "nothing_prepared", message: "No prepared request came back. Ask the other desk's assistant to prepare the request first." };
         try {
           const r = await desk.stageOutgoing({ payload: handoff.payload, hash: handoff.hash }, agent("desk"));
+          globalThis.AssistantMount?.noteStaged?.(r.item.id);
           return { ok: true, waiting_for: `${OWNER.name}'s approval on the page`, request_id: r.item.id, fingerprint: r.item.req_fp.slice(0, 8), duplicate: Boolean(r.duplicate) };
         } catch (error) {
           return { ok: false, reason: "refused", message: String(error?.message ?? error) };

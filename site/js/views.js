@@ -183,7 +183,22 @@ function undecidedBlock(ctx, item) {
     h("div", { class: "edit" }, h("p", { class: "muted" }, need[0]), inputs, btn("Add it myself", { onClick: save })));
 }
 
-/** The bar with the choice buttons. It sits under the options and stays in view on a phone. */
+/** Where a quote came from, in the words a person uses. */
+const sourceName = (id) => (id === "request" ? "The request" : String(id).replace(/^(attachment|reference):/, ""));
+
+/** A quote the checks stopped, next to the line of the material that says the most like it. */
+function mismatch(e) {
+  const right = e.closest
+    ? [h("small", {}, `${sourceName(e.closest.source)} says`), h("q", {}, clip(e.closest.line, 240))]
+    : [h("small", {}, "The request says"), h("span", { class: "muted" }, e.reason === "not_in_source" ? "Nothing close to this in the request or its attachments." : (evidenceReasonText[e.reason] ?? "Nothing to compare."))];
+  return h("div", { class: "mismatch" }, h("div", { class: "side bad" }, h("small", {}, "The draft quotes"), h("q", {}, clip(e.text, 200))), h("div", { class: "side" }, right));
+}
+
+/**
+ * The bar with the choice buttons. It sits under the options. While choosing is open it stays at the bottom of
+ * a phone screen and is only as tall as the buttons; while choosing is paused it stays in the page, with the
+ * reason and the two lines to compare, so nothing is covered.
+ */
 function decideBar(ctx, item, checks) {
   const note = h("input", { type: "text", maxlength: "280", "aria-label": "A note for the reply (optional)", placeholder: "A note with your choice (optional)" });
   const override = h("input", { type: "text", maxlength: "200", placeholder: "Why send it anyway?", "aria-label": "Why send it anyway", hidden: true });
@@ -197,14 +212,20 @@ function decideBar(ctx, item, checks) {
   };
   const pending = Boolean(item.view.pending_tag);
   const locked = Boolean(checks?.locked);
+  const stopped = (checks?.evidence.items ?? []).filter((e) => !e.ok);
   const bad = checks?.evidence.badCount ?? 0;
+  const remove = ctx.canEditDraft(item) ? btn("Remove the draft and decide without it", { class: "link", onClick: () => ctx.act(() => ctx.desk.editDraft(item.id, { text: "", evidence: [] }, ctx.PERSON), "Draft removed. You can decide without it.") }) : null;
   const stop = locked
-    ? h("p", { class: "stop", role: "status" }, h("b", {}, "Choosing is paused. "), checks.evidence.items.length === 0 ? "The draft has no evidence yet. " : `${bad === 1 ? "A quote" : `${bad} quotes`} in the draft ${bad === 1 ? "is" : "are"} not in the request. `,
-      ctx.canEditDraft(item) ? btn("Remove the draft and decide without it", { class: "link", onClick: () => ctx.act(() => ctx.desk.editDraft(item.id, { text: "", evidence: [] }, ctx.PERSON), "Draft removed. You can decide without it.") }) : null)
+    ? h("div", { class: "stop", role: "status" },
+      h("p", {}, h("b", {}, "Choosing is paused. "), checks.evidence.items.length === 0 ? "The draft has no evidence yet. " : `${bad === 1 ? "A quote" : `${bad} quotes`} in the draft ${bad === 1 ? "is" : "are"} not in the request. `),
+      stopped.length ? h("div", { class: "mismatches" }, stopped.slice(0, 3).map(mismatch)) : null,
+      remove)
     : pending ? h("p", { class: "stop", role: "status" }, h("b", {}, "Choosing is paused. "), "The card is being remade. The assistant adds the missing part, or add it yourself below.") : null;
-  return h("section", { class: "decide-bar", "aria-label": "Decide" }, stop, override, warn,
-    h("details", { class: "fold small note-fold" }, h("summary", {}, "Add a note"), note),
-    h("div", { class: "choices" }, item.request.card.options.map((o, i) => btn(`${LETTER(i)} · ${o.title}`, { class: "choice", disabled: pending || locked, onClick: choose(o) }))));
+  return [
+    pending || locked ? null : h("details", { class: "fold small note-fold" }, h("summary", {}, "Add a note"), note),
+    h("section", { class: `decide-bar${pending || locked ? " is-paused" : ""}`, "aria-label": "Decide" }, stop, override, warn,
+      h("div", { class: "choices" }, item.request.card.options.map((o, i) => btn(`${LETTER(i)} · ${o.title}`, { class: "choice", disabled: pending || locked, onClick: choose(o) })))),
+  ];
 }
 
 /** The other ways out of a card: ask for help, say it is unclear, or decline. */
@@ -244,7 +265,7 @@ function incomingView(ctx, item) {
   const extras = item.view.extras ?? {};
   const open = ["new", "accepted"].includes(item.status);
   ctx.timer.start(item.id, open ? () => ctx.desk.openCard(item.id, ctx.PERSON) : null);
-  const head = h("header", { class: "card-head" }, chip(item, checks?.locked), h("span", { class: "muted" }, `From ${r.from.name} · received ${when(item.received_at, tz)} · ${card.due ? `due ${when(card.due, tz)}` : "no date"}${r.fields?.before_review ? " · due before your review" : ""}`), h("h2", {}, r.title));
+  const head = h("header", { class: "card-head" }, chip(item, checks?.locked), h("span", { class: "muted" }, `From ${r.from.name} · `, h("span", { class: "wide-only" }, `received ${when(item.received_at, tz)} · `), `${card.due ? `due ${when(card.due, tz)}` : "no date"}${r.fields?.before_review ? " · due before your review" : ""}`), h("h2", {}, r.title));
   const situation = h("p", { class: "situation" }, extras.situation_plain ?? card.situation);
   const checked = extras.already_checked?.length ? h("p", { class: "muted" }, `Already looked at: ${extras.already_checked.join("; ")}`) : null;
   const decidedWith = ["done", "declined"].includes(item.status) ? item.reply_out?.payload?.choice : null;
@@ -265,7 +286,10 @@ function incomingView(ctx, item) {
         h("div", { class: "buttons" }, btn("Send a correction", { onClick: () => ctx.act(() => ctx.desk.startCorrection(item.id, ctx.PERSON), "The first reply stays in the log. Decide again.") }))),
       options, materialBlock(item));
   }
-  return h("section", { class: "panel card" }, head, situation, checked, options, late, decideBar(ctx, item, checks), moreBlock(ctx, item, prepare),
+  // When the checks have stopped the draft, that comes first: what is wrong, the two lines to compare, and the way out.
+  const bar = decideBar(ctx, item, checks);
+  const stopped = Boolean(checks?.locked);
+  return h("section", { class: "panel card" }, head, situation, stopped ? bar : null, checked, options, late, stopped ? null : bar, moreBlock(ctx, item, prepare),
     item.view.pending_tag ? undecidedBlock(ctx, item) : null, draftBlock(ctx, item, checks), checklist(ctx, item, checks), materialBlock(item));
 }
 

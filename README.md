@@ -7,6 +7,8 @@ Each person has a desk: a static open agentic website with an assistant beside i
 - **One card.** The situation in a sentence, two to four choices and what each changes, a recommendation with its reason, a deadline, and what stops if it is late.
 - **Two desks, two origins.** Ada's desk and Ben's desk are built from one source and each publishes `agent-manifest.json` with two networks: `<owner>_desk` (assistant, worker, verifier) and `ask_<owner>` (the public intake other sites call).
 - **Code at the gate.** Fingerprints, card shape, quotes found in the source text, personal details, assistants talking to themselves, claims that work is finished, and the approval itself are plain code. No model decides what may leave.
+- **The door runs the same rules.** The desk that receives a request applies the intake's card, size and personal-details rules again before it saves a line (`checkReceivedRequest`, rule HAND-07), so a link made by hand gets no shortcut.
+- **Stopped drafts come first.** When a quote is not in the request, the card shows the quote and the closest line of the request side by side, above the options, and the choice buttons wait.
 
 ## Try it in five minutes
 

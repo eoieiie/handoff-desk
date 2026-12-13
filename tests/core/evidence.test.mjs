@@ -40,3 +40,19 @@ test("EVID-01 nothing can be completed without evidence, or with one bad item", 
   assert.equal(verifyEvidence([{ kind: "quote", text: "Deposit of 400 due on booking" }], sources).canComplete, true);
   assert.equal(verifyEvidence([{ kind: "note", text: "trust me" }, { kind: "quote", text: "" }], sources).okCount, 0);
 });
+
+test("EVID-02f a quote that is not in the material comes with the closest line of the material, to read side by side", () => {
+  const sources = buildSources({
+    request: "We need a venue.\nThe hall asks a deposit of 400 on booking, refundable until 14 February.",
+    attachments: [{ name: "loft.txt", text: "Loft quote pending. Capacity 30." }],
+  });
+  const out = verifyEvidence([
+    { kind: "quote", source: "request", text: "The hall asks a deposit of 500 on booking, refundable until 14 March." },
+    { kind: "quote", source: "request", text: "Parking is free for all guests on site." },
+    { kind: "quote", source: "request", text: "The hall asks a deposit of 400 on booking" },
+  ], sources);
+  assert.deepEqual(out.items.map((i) => i.ok), [false, false, true]);
+  assert.deepEqual(out.items[0].closest, { source: "request", label: "the request", line: "The hall asks a deposit of 400 on booking, refundable until 14 February." });
+  assert.equal(out.items[1].closest, null);
+  assert.equal("closest" in out.items[2], false);
+});

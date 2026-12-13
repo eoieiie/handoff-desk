@@ -148,7 +148,7 @@ const ctx = {
     const r = await exampleIncoming({ owner: OWNER, peer, review: REVIEW, now: new Date(), tz: OWNER.tz, fromLocal: fromLocalInput });
     if (!r.ok) return toast(r.ask ?? "The example could not be made.");
     const opened = await desk.openLink(r.hash);
-    state.notice = { tone: "ok", text: `An example request from ${peer.name} is here. It is made up, so you can try every step.` };
+    state.notice = { tone: "ok", text: `A made-up example from ${peer.name} is here. Try every step.` };
     state.tab = "inbox";
     if (opened.ok) ctx.select(opened.item.id);
   },

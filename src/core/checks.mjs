@@ -30,7 +30,10 @@ export function sourcesFor(request, references = []) {
 /** One short line for a person: what the checks found. */
 export function summarizeChecks(checks) {
   const parts = [];
-  if (checks.locked) parts.push(checks.evidence.items.length === 0 ? "no evidence yet" : `${checks.evidence.badCount} of ${checks.evidence.items.length} quotes are not in the request`);
+  if (checks.locked) {
+    const { badCount, items } = checks.evidence;
+    parts.push(items.length === 0 ? "no evidence yet" : items.length === 1 ? "the quote is not in the request" : badCount === 1 ? `1 of ${items.length} quotes is not in the request` : `${badCount} of ${items.length} quotes are not in the request`);
+  }
   if (checks.privacy.length) parts.push(`${checks.privacy.length} personal detail${checks.privacy.length > 1 ? "s" : ""}`);
   if (checks.inner.length) parts.push(`${checks.inner.length} line${checks.inner.length > 1 ? "s" : ""} that sound like the agent talking to itself`);
   if (checks.claims.length) parts.push(`${checks.claims.length} claim${checks.claims.length > 1 ? "s" : ""} that work is finished`);
