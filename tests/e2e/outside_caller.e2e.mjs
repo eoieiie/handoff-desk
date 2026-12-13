@@ -26,6 +26,8 @@ const ADA = `http://127.0.0.1:${PORTS.ada}`;
 const OUTSIDE = `http://127.0.0.1:${PORTS.outside}`;
 const ASK = `${ADA}/ask_ada`;
 const step = (msg) => console.log(`  - ${msg}`);
+const SHOTS = process.env.E2E_SHOTS ? path.resolve(process.env.E2E_SHOTS) : null;
+const shot = async (page, name) => { if (SHOTS) { await fs.mkdir(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); } };
 const exists = (p) => fs.stat(p).then(() => true, () => false);
 const sha = async (file) => crypto.createHash("sha256").update(await fs.readFile(file)).digest("hex");
 
@@ -120,12 +122,14 @@ test("an outside site on the reference runtime calls Ada's intake", async (t) =>
   const consent = (await card.innerText()).replace(/\s+/g, " ");
   step(`consent card: ${consent.slice(0, 150)}`);
   assert.match(consent, /Ada's Desk/);
+  await shot(page, "10-outside-consent");
   await card.getByRole("button", { name: /allow/i }).first().click();
 
   const said = await until(async () => {
     const all = (await page.locator(".ns-msg.bot").allInnerTexts().catch(() => [])).join("\n");
     return /Ada's desk says:/.test(all) && /21:00/.test(all) ? all : "";
   }, { ms: 60000, what: "Ada's answer in the outside site's chat" });
+  await shot(page, "11-outside-answer");
   step(`the outside site's chat shows Ada's review hours: ${(said.match(/Ada's desk says:[^\n]{0,160}/) ?? [""])[0]}`);
 
   // Ada's intake ran in the outside page: the model saw Ada's instructions, and Ada's server saw the outside origin.
