@@ -172,7 +172,7 @@ function decideBlock(ctx, item) {
     if (r.reason === "warnings") override.hidden = false;
   };
   const pending = Boolean(item.view.pending_tag);
-  const tagButtons = Object.entries(TAGS).map(([tag, label]) => btn(label, { class: "tag", onClick: async () => { await ctx.act(() => ctx.desk.cantDecide(item.id, tag, ctx.PERSON), null); ctx.say(`The decision card for request ${item.id} is unclear: ${label.toLowerCase()}. Remake it, then tell me it is ready.`); } }));
+  const tagButtons = Object.entries(TAGS).map(([tag, label]) => btn(label, { class: "tag", onClick: async () => { await ctx.act(() => ctx.desk.cantDecide(item.id, tag, ctx.PERSON), null); ctx.say(`The card “${item.request.title}” (request ${item.id}) is unclear: ${label.toLowerCase()}. Remake it, then tell me it is ready.`); } }));
   const reason = h("input", { type: "text", maxlength: "300", placeholder: "Why? The sender will read this.", "aria-label": "Reason for declining" });
   return h("section", { class: "decide", "aria-label": "Decide" },
     note, override, warn,

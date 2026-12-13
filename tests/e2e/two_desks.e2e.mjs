@@ -153,3 +153,60 @@ test("the page fits a phone, a tablet and a laptop without sideways scrolling", 
     await ada.ctx.close();
   }
 });
+
+test("'I can't decide yet' sends the card back, the other assistant remakes it, and the re-ask is counted", async (t) => {
+  const h = await startHarness({ dist: DIST, respond: scripted });
+  t.after(() => h.close());
+  const ada = await h.open("ada");
+  await ada.page.getByRole("button", { name: "Try an example request" }).click();
+  await ada.page.getByText("I can't decide yet").click();
+  await ada.page.getByRole("button", { name: "The choices look the same" }).click();
+  await ada.page.getByText("How it differs: Books now and pays the deposit.").waitFor({ timeout: 40000 });
+  const item = await ada.page.evaluate(async () => (await window.__desk.desk.listItems()).find((i) => i.dir === "in"));
+  assert.equal(item.view.pending_tag, null);
+  assert.equal(item.view.extras.differences.a, "Books now and pays the deposit.");
+  await shot(ada.page, "08-remade");
+  await ada.page.getByRole("button", { name: /^B · Loft Studio/ }).click();
+  await ada.page.getByRole("heading", { name: /Reply ready/ }).waitFor();
+  const m = await ada.page.evaluate(() => window.__desk.desk.metrics());
+  assert.equal(m.reasks, 1);
+  assert.equal(m.one_go, 0);
+});
+
+test("a cut-off link says how much arrived, a wrong one is refused, the whole one opens", async (t) => {
+  const h = await startHarness({ dist: DIST, respond: scripted });
+  t.after(() => h.close());
+  const ada = await h.open("ada", { withKey: false });
+  await ada.page.locator("#top").getByRole("button", { name: "Write a request" }).click();
+  await ada.page.getByRole("button", { name: "Fill in an example" }).click();
+  await until(async () => (await ada.page.locator(".compose input[type='text']").first().inputValue()).length > 0, { what: "the form filled" });
+  await ada.page.getByRole("button", { name: "Prepare without the assistant" }).click();
+  await ada.page.getByRole("heading", { name: "Read it, then approve" }).waitFor();
+  await ada.page.getByRole("button", { name: "Approve" }).click();
+  const link = await until(async () => { const v = await ada.page.locator("input[aria-label='Request link']").inputValue().catch(() => ""); return v.startsWith("http") ? v : ""; }, { what: "the link" });
+  const ben = await h.open("ben", { withKey: false });
+  await ben.page.locator("#top").getByRole("button", { name: "Open a link" }).click();
+  const box = ben.page.getByRole("textbox", { name: /link or a saved file/i });
+  await box.fill(link.slice(0, Math.floor(link.length * 0.6)));
+  await ben.page.getByRole("button", { name: "Open", exact: true }).click();
+  await ben.page.getByText(/characters arrived/).waitFor();
+  await shot(ben.page, "09-cut-link");
+  await box.fill("hello there");
+  await ben.page.getByRole("button", { name: "Open", exact: true }).click();
+  await ben.page.getByText("This is not a handoff link.").waitFor();
+  await box.fill(link);
+  await ben.page.getByRole("button", { name: "Open", exact: true }).click();
+  await ben.page.getByRole("heading", { name: /Example: pick a venue/ }).waitFor();
+  assert.equal((await ben.page.evaluate(async () => (await window.__desk.desk.listItems()).length)), 1);
+});
+
+test("with no key at all, a request can still be received, read, decided and answered", async (t) => {
+  const h = await startHarness({ dist: DIST, respond: scripted });
+  t.after(() => h.close());
+  const ada = await h.open("ada", { withKey: false });
+  await ada.page.getByRole("button", { name: "Try an example request" }).click();
+  assert.match(await ada.page.locator("#assistant-status").innerText(), /needs your AI provider key/i);
+  await ada.page.getByRole("button", { name: /^A · Harbor Hall/ }).click();
+  await ada.page.getByRole("heading", { name: /Reply ready/ }).waitFor();
+  assert.equal(h.model.log.length, 0, "no model call was made");
+});

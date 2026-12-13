@@ -57,6 +57,12 @@ export function scripted(body) {
       if (!did("website_stage_request")) return call("website_stage_request", {});
       return say("The request waits for your approval on the page.");
     }
+    const unclear = /\(request (\S+?)\) is unclear/i.exec(user);
+    if (unclear) {
+      if (!did("website_read_request")) return call("website_read_request", { id: unclear[1] });
+      if (!did("verifier")) return call("verifier", { request: `${unclear[1]} remake the card` });
+      return say("The card is remade.");
+    }
     const m = /\(request (\S+?)\)/i.exec(user);
     if (m) {
       if (!did("worker")) return call("worker", { request: m[1] });
@@ -67,7 +73,7 @@ export function scripted(body) {
   }
   // The agent that writes the draft answer.
   if (/You write the draft answer to one request/.test(system)) {
-    const id = /(\S+)\s*$/.exec(user.trim())?.[1] ?? "";
+    const id = /\b(r_[a-z0-9]+)\b/.exec(user)?.[1] ?? "";
     if (!did("website_read_request")) return call("website_read_request", { id });
     const draft = "The hall is the only venue with a stated deposit and refund date, so choice A fits.";
     const quotes = mode.worker === "fabricate" ? FABRICATED : EXAMPLE_QUOTES;
@@ -77,7 +83,12 @@ export function scripted(body) {
   }
   // The agent that checks the draft.
   if (/You check a saved draft against what one request/.test(system)) {
-    const id = /(\S+)\s*$/.exec(user.trim())?.[1] ?? "";
+    const id = /\b(r_[a-z0-9]+)\b/.exec(user)?.[1] ?? "";
+    if (/remake the card/.test(user)) {
+      if (!did("website_read_request")) return call("website_read_request", { id });
+      if (!did("website_update_view")) return call("website_update_view", { id, differences: [{ option: "a", difference: "Books now and pays the deposit." }, { option: "b", difference: "Waits for a quote that has not arrived." }] });
+      return say("Saved the remade card.");
+    }
     if (!did("website_read_request")) return call("website_read_request", { id });
     if (!did("website_save_check")) return call("website_save_check", { id, items: [{ ask: "Which venue to book", status: "done", note: "Answered with the deposit terms." }, { ask: "We can book one venue", status: "partial", note: "The loft has not quoted." }], summary: "One ask is covered, one is open." });
     return say("Saved the check.");
