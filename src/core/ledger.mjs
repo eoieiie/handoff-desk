@@ -60,4 +60,12 @@ export const ENTRY_TEXT = {
   settings_changed: "Changed settings",
   override: "Sent despite a warning",
   import: "Restored a backup",
+  card_remade: "The card was remade",
+  check_saved: "A check of the draft was saved",
+  compose_edited: "Edited the request being written",
+  compose_attached: "Attached material to the request",
+  compose_detached: "Took material off the request",
+  compose_cleared: "Cleared the request being written",
+  correction_started: "Started a correction",
+  discarded: "Discarded a request",
 };

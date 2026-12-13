@@ -180,7 +180,7 @@ class SiteActions {
     const peers = PEERS.map((p) => p.key);
     return {
       name: "update_outgoing",
-      description: `Write or change the request ${OWNER.name} is asking another desk for. Give only what ${OWNER.name} said or what an attachment shows; never invent facts, dates or numbers. The request is a decision card: the situation in one sentence, two to four choices with what each changes, a recommendation with its reason, when an answer is needed, and what stops if it is late. Returns what is still missing. Nothing is sent and nothing is checked with the other desk yet. Only ${OWNER.name} adds attachments, on the page.`,
+      description: `Write or change the request ${OWNER.name} is asking another desk for. Give only what ${OWNER.name} said or what an attachment shows; never invent facts, dates or numbers. The request is a decision card: the situation in one sentence, two to four choices with what each changes, a recommendation with its reason, when an answer is needed, and what stops if it is late. Call it with no fields to see what is already written and what is still missing. Nothing is sent and nothing is checked with the other desk yet. Only ${OWNER.name} adds attachments, on the page.`,
       effect: "write",
       inputSchema: {
         type: "object", additionalProperties: false,
@@ -202,6 +202,7 @@ class SiteActions {
         const patch = {};
         for (const key of ["title", "text", "done_when"]) if (args[key] !== undefined) patch[key] = args[key];
         if (args.to) patch.to_id = PEERS.find((p) => p.key === args.to)?.id ?? null;
+        else if (PEERS.length === 1 && !(await desk.getCompose()).to_id) patch.to_id = PEERS[0].id;
         const card = {};
         if (args.situation !== undefined) card.situation = args.situation;
         if (args.options) card.options = args.options;
@@ -212,11 +213,17 @@ class SiteActions {
           card.recommendation = { option: args.recommendation_option ?? cur.option, why: args.recommendation_why ?? cur.why };
         }
         if (Object.keys(card).length) patch.card = card;
-        const r = await desk.saveCompose(patch, agent("desk"));
-        if (!r.ok) return { ok: false, reason: r.reason, message: r.message };
-        const gaps = r.gaps;
-        const attachments = r.compose.attachments.map((a) => a.name);
-        return { ok: true, still_missing: gaps.missing, fix: gaps.problems, attachments_on_the_page: attachments, next: gaps.missing.length || gaps.problems.length ? `Ask ${OWNER.name} for what is missing. ${describeGaps(gaps)}` : "Complete. Ask the other desk's assistant to prepare it, then call website_stage_request." };
+        let c = await desk.getCompose();
+        let gaps = desk.composeGaps(c);
+        if (Object.keys(patch).length) {
+          const r = await desk.saveCompose(patch, agent("desk"));
+          if (!r.ok) return { ok: false, reason: r.reason, message: r.message };
+          c = r.compose;
+          gaps = r.gaps;
+        }
+        const attachments = c.attachments.map((a) => a.name);
+        const written = { title: c.title, situation: c.card.situation, choices: c.card.options.map((o) => o.title), recommended: c.card.recommendation.option, due: c.card.due, to: c.to_id };
+        return { ok: true, written, still_missing: gaps.missing, fix: gaps.problems, attachments_on_the_page: attachments, next: gaps.missing.length || gaps.problems.length ? `Ask ${OWNER.name} for what is missing. ${describeGaps(gaps)}` : "Complete. Ask the other desk's assistant to prepare it, then call website_stage_request." };
       },
     };
   }

@@ -9,7 +9,7 @@ import { RULES, checkRule, loadSite } from "../../tools/oaw-static.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const GOOD = path.join(HERE, "..", "fixtures", "good-site");
-const SCRATCH = path.join(HERE, "..", "..", "tmp");
+const SCRATCH = path.join(HERE, "..", "..", "tmp", "static-test"); // its own folder: test files run at the same time
 
 after(async () => {
   await rm(SCRATCH, { recursive: true, force: true });

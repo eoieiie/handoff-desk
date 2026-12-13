@@ -11,7 +11,7 @@ import { checkSite, loadSite } from "../../tools/oaw-static.mjs";
 import { ActionRegistry } from "../../runtime/actions.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const SCRATCH = path.join(HERE, "..", "..", "tmp");
+const SCRATCH = path.join(HERE, "..", "..", "tmp", "site-test"); // its own folder: test files run at the same time
 after(() => rm(SCRATCH, { recursive: true, force: true }));
 
 await mkdir(SCRATCH, { recursive: true });

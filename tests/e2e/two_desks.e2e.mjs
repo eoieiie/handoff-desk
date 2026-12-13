@@ -1,0 +1,141 @@
+// End to end: two desks on two addresses, the real runtime, the real networks and the real pages,
+// with a scripted model. Run with `npm run e2e` after building the desks:
+//   node tools/build_sites.mjs --out dist && DESK_DIST=dist node --test tests/e2e/two_desks.e2e.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { startHarness, until, KEY, ROOT } from "./harness.mjs";
+import { scripted, mode, EXAMPLE_QUOTES } from "./script.mjs";
+
+const DIST = path.resolve(process.env.DESK_DIST ?? path.join(ROOT, "dist"));
+const SHOTS = process.env.E2E_SHOTS ? path.resolve(process.env.E2E_SHOTS) : null;
+const step = (msg) => console.log(`  - ${msg}`);
+
+const chat = async (page, message) => {
+  await page.locator("#ns-input").fill(message);
+  await page.locator("#ns-send").click();
+};
+const allowPartner = async (page) => {
+  const card = page.locator(".ns-consent").last();
+  await card.waitFor({ timeout: 40000 });
+  step(`consent card: ${(await card.innerText()).replace(/\s+/g, " ").slice(0, 160)}`);
+  await card.getByRole("button", { name: /allow/i }).first().click();
+};
+const shot = async (page, name) => { if (SHOTS) { await fs.mkdir(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); } };
+
+test("two desks: a request goes out, is decided, and the answer comes back", async (t) => {
+  const h = await startHarness({ dist: DIST, respond: scripted });
+  t.after(() => h.close());
+  const { ada, ben } = await Promise.all([h.open("ada"), h.open("ben")]).then(([a, b]) => ({ ada: a, ben: b }));
+
+  await t.test("Ada writes a request on her page", async () => {
+    await ada.page.locator("#top").getByRole("button", { name: "Write a request" }).click();
+    await ada.page.getByRole("button", { name: "Fill in an example" }).click();
+    await until(async () => (await ada.page.locator(".compose input[type='text']").first().inputValue()).length > 0, { what: "the form filled" });
+    assert.match(await ada.page.locator(".panel").innerText(), /The card is complete/);
+    await shot(ada.page, "01-compose");
+  });
+
+  let outgoingId = "";
+  await t.test("her assistant prepares it for Ben's desk and stages it, and nothing is sent", async () => {
+    await chat(ada.page, "Prepare the request I wrote for Ben's desk and put it in my approval queue.");
+    await allowPartner(ada.page);
+    outgoingId = await until(async () => ada.page.evaluate(async () => (await window.__desk.desk.listItems()).find((i) => i.dir === "out" && i.status === "staged")?.id), { ms: 60000, what: "a staged request" });
+    step(`staged ${outgoingId}`);
+    await ada.page.getByRole("heading", { name: "Read it, then approve" }).waitFor();
+    assert.match(await ada.page.locator("#stage").innerText(), /Needs your approval/);
+    const gate = await ada.page.evaluate(async (id) => { try { await window.__desk.desk.getOutgoingLink(id); return "leaked"; } catch (e) { return String(e.message); } }, outgoingId);
+    assert.match(gate, /before a person approves/i);
+    await shot(ada.page, "02-staged");
+  });
+
+  let link = "";
+  await t.test("Ada approves and copies the link", async () => {
+    await ada.page.getByRole("button", { name: "Approve" }).click();
+    link = await until(async () => { const v = await ada.page.locator("input[aria-label='Request link']").inputValue().catch(() => ""); return v.startsWith("http") ? v : ""; }, { what: "the link" });
+    assert.match(link, /^http:\/\/localhost:4732\/#h=v1\./);
+    await ada.page.getByRole("button", { name: "Copy link" }).click();
+  });
+
+  await t.test("Ben opens the link and sees the card", async () => {
+    await ben.page.goto(link);
+    await ben.page.waitForSelector("html[data-ready='true']");
+    await ben.page.getByText("Harbor Hall").first().waitFor();
+    await shot(ben.page, "03-ben-card");
+    await ben.page.getByRole("textbox", { name: /A note for the reply/ }).fill("Book it for the 21st.");
+    await ben.page.getByRole("button", { name: /^A · Harbor Hall/ }).click();
+  });
+
+  await t.test("the request's words reached Ben unchanged, and no model ever saw them", async () => {
+    const sent = await ada.page.evaluate(async () => (await window.__desk.desk.listItems()).find((i) => i.dir === "out").request);
+    const got = await ben.page.evaluate(async () => (await window.__desk.desk.listItems()).find((i) => i.dir === "in").request);
+    assert.equal(got.text, sent.text);
+    assert.deepEqual(got.attachments, sent.attachments);
+    assert.deepEqual(got.card, sent.card);
+    const seenByModel = JSON.stringify(h.model.log.map((e) => e.body.messages));
+    assert.ok(!seenByModel.includes("Free dates: 14, 21"), "an attachment's text reached the model");
+    assert.ok(!seenByModel.includes("The hall's quote is attached"), "the request's text reached the model");
+  });
+
+  await t.test("Ben passes the reply back and Ada sees it answered", async () => {
+    const reply = await until(async () => { const v = await ben.page.locator("input[aria-label='Reply link']").inputValue().catch(() => ""); return v.startsWith("http") ? v : ""; }, { what: "the reply link" });
+    await ben.page.getByRole("button", { name: "Copy link" }).click();
+    await ada.page.goto(reply);
+    await ada.page.waitForSelector("html[data-ready='true']");
+    await ada.page.getByText(/chose Harbor Hall/).first().waitFor();
+    await shot(ada.page, "04-answered");
+  });
+
+  await t.test("the model key reached the model provider and nowhere else", async () => {
+    assert.ok(h.model.log.length > 0, "the assistant made model calls");
+    assert.ok(h.model.log.every((e) => e.auth === `Bearer ${KEY}`));
+    assert.deepEqual(h.leaks, [], "the key must not appear in any request outside the provider's");
+    assert.deepEqual(ada.problems.filter((p) => /pageerror/.test(p)), []);
+    assert.deepEqual(ben.problems.filter((p) => /pageerror/.test(p)), []);
+  });
+
+  if (process.env.E2E_DUMP) await fs.writeFile(process.env.E2E_DUMP, JSON.stringify(h.model.log.slice(0, 12).map((e) => ({ n: e.n, tools: e.body.tools?.map((x) => x.function?.name), messages: e.body.messages?.map((m) => ({ role: m.role, name: m.name, content: typeof m.content === "string" ? m.content.slice(0, 600) : m.content, tool_calls: m.tool_calls })) })), null, 1));
+});
+
+async function receive(h) {
+  const ada = await h.open("ada");
+  await ada.page.getByRole("button", { name: "Try an example request" }).click();
+  await ada.page.getByRole("button", { name: "Get help preparing" }).click();
+  return ada;
+}
+
+test("a received request: the assistant drafts with real quotes, and the person decides", async (t) => {
+  mode.worker = "honest";
+  const h = await startHarness({ dist: DIST, respond: scripted });
+  t.after(() => h.close());
+  const ada = await receive(h);
+  await ada.page.getByText("Draft from the assistant").waitFor({ timeout: 40000 });
+  await ada.page.getByText(/Checked by the second assistant/).waitFor();
+  const stage = await ada.page.locator("#stage").innerText();
+  assert.match(stage, /2 of 2 quotes are in the request/);
+  assert.match(stage, /1 of 2 asks covered/);
+  await shot(ada.page, "05-draft");
+  await ada.page.getByRole("button", { name: /^A · Harbor Hall/ }).click();
+  await ada.page.getByRole("heading", { name: /Reply ready/ }).waitFor();
+  const reply = await ada.page.evaluate(async () => (await window.__desk.desk.listItems()).find((i) => i.dir === "in").reply_out.payload);
+  assert.equal(reply.choice, "a");
+  assert.deepEqual(reply.evidence.map((e) => e.text), EXAMPLE_QUOTES.map((e) => e.text));
+  assert.deepEqual(h.leaks, []);
+});
+
+test("a received request: a quote that is not in the request blocks the choice until the draft is removed", async (t) => {
+  mode.worker = "fabricate";
+  const h = await startHarness({ dist: DIST, respond: scripted });
+  t.after(() => { mode.worker = "honest"; return h.close(); });
+  const ada = await receive(h);
+  await ada.page.getByText("Draft from the assistant").waitFor({ timeout: 40000 });
+  assert.match(await ada.page.locator("#stage").innerText(), /not in the request|not found|not part of/i);
+  await ada.page.getByRole("button", { name: /^A · Harbor Hall/ }).click();
+  await ada.page.getByText(/quotes that are not in the request/i).first().waitFor();
+  assert.equal(await ada.page.evaluate(async () => (await window.__desk.desk.listItems()).find((i) => i.dir === "in").status), "accepted");
+  await shot(ada.page, "06-blocked");
+  await ada.page.getByRole("button", { name: "Remove the draft" }).click();
+  await ada.page.getByRole("button", { name: /^A · Harbor Hall/ }).click();
+  await ada.page.getByRole("heading", { name: /Reply ready/ }).waitFor();
+});

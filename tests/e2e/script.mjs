@@ -1,0 +1,86 @@
+// What the scripted model does at each step. It reads the system prompt to know which agent is
+// asking, and the tool results already in the turn to know what has been done. It never decides
+// anything a person decides: it only prepares.
+const text = (m) => (typeof m?.content === "string" ? m.content : JSON.stringify(m?.content ?? ""));
+
+function turnOf(body) {
+  const msgs = body.messages ?? [];
+  const lastUser = msgs.map((m) => m.role).lastIndexOf("user");
+  const turn = msgs.slice(lastUser + 1);
+  const names = new Map();
+  for (const m of turn) for (const tc of m.tool_calls ?? []) names.set(tc.id, tc.function?.name);
+  const results = turn.filter((m) => m.role === "tool").map((m) => ({ name: m.name ?? names.get(m.tool_call_id), content: text(m) }));
+  return { system: text(msgs.find((m) => m.role === "system")), user: text(msgs[lastUser]), results, tools: (body.tools ?? []).map((t) => t.function?.name) };
+}
+
+export function parseResult(content) {
+  try {
+    const v = JSON.parse(content);
+    return v?.result ?? v;
+  } catch {
+    const i = content.indexOf("{");
+    if (i >= 0) { try { const v = JSON.parse(content.slice(i)); return v?.result ?? v; } catch { /* not JSON */ } }
+    return { raw: content };
+  }
+}
+
+const call = (name, args = {}) => ({ toolCalls: [{ name, args }] });
+const say = (content) => ({ content });
+
+/** The quotes a good answer would use for the example request. */
+export const EXAMPLE_QUOTES = [
+  { kind: "quote", source: "attachment:hall-quote.txt", text: "Deposit of 400 due on booking, refundable until 14 February." },
+  { kind: "quote", source: "attachment:loft-note.txt", text: "No deposit has been stated yet." },
+];
+
+/** "honest": the worker checks its quotes first. "fabricate": it saves a quote that is not in the request. */
+export const mode = { worker: "honest" };
+export const FABRICATED = [{ kind: "quote", source: "attachment:hall-quote.txt", text: "Deposit of 900 due on booking, refundable until 2 February." }];
+
+export function scripted(body) {
+  const { system, user, results, tools } = turnOf(body);
+  const did = (name) => results.some((r) => r.name === name);
+  const last = (name) => parseResult([...results].reverse().find((r) => r.name === name)?.content ?? "{}");
+  const peerTool = tools.find((n) => /^ask_/.test(n));
+
+  // The partner's public intake, running for the sender.
+  if (/You are the public intake of/.test(system)) {
+    if (!did("website_prepare_handoff")) return call("website_prepare_handoff", {});
+    return say("It is ready. The sender approves it on their own desk.");
+  }
+  // The assistant on a desk.
+  if (/You are the assistant on .+'s desk/.test(system)) {
+    if (/Prepare the request/i.test(user) && peerTool) {
+      if (!did("website_update_outgoing")) return call("website_update_outgoing", {});
+      if (last("website_update_outgoing").still_missing?.length) return say("Something is still missing on the card.");
+      if (!did(peerTool)) return call(peerTool, { request: "Prepare the request on my desk for your review." });
+      if (!did("website_stage_request")) return call("website_stage_request", {});
+      return say("The request waits for your approval on the page.");
+    }
+    const m = /Prepare an answer to request (\S+?)\.?$/i.exec(user.trim());
+    if (m) {
+      if (!did("worker")) return call("worker", { request: m[1] });
+      if (!did("verifier")) return call("verifier", { request: m[1] });
+      return say("The draft is saved and checked. Look at the deposit first.");
+    }
+    return say("I can prepare an answer or write a request. I never decide.");
+  }
+  // The agent that writes the draft answer.
+  if (/You write the draft answer to one request/.test(system)) {
+    const id = /(\S+)\s*$/.exec(user.trim())?.[1] ?? "";
+    if (!did("website_read_request")) return call("website_read_request", { id });
+    const draft = "The hall is the only venue with a stated deposit and refund date, so choice A fits.";
+    const quotes = mode.worker === "fabricate" ? FABRICATED : EXAMPLE_QUOTES;
+    if (mode.worker === "honest" && !did("website_check_draft")) return call("website_check_draft", { id, text: draft, evidence: quotes });
+    if (!did("website_save_draft")) return call("website_save_draft", { id, text: draft, evidence: quotes });
+    return say("Saved. Look at the deposit first.");
+  }
+  // The agent that checks the draft.
+  if (/You check a saved draft against what one request/.test(system)) {
+    const id = /(\S+)\s*$/.exec(user.trim())?.[1] ?? "";
+    if (!did("website_read_request")) return call("website_read_request", { id });
+    if (!did("website_save_check")) return call("website_save_check", { id, items: [{ ask: "Which venue to book", status: "done", note: "Answered with the deposit terms." }, { ask: "We can book one venue", status: "partial", note: "The loft has not quoted." }], summary: "One ask is covered, one is open." });
+    return say("Saved the check.");
+  }
+  return say("(nothing scripted)");
+}
