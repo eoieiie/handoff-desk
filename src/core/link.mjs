@@ -1,10 +1,10 @@
 // Handoff links. A request or a reply travels as text that a person carries:
-//   #h=v1.<body length>.<first 8 of the fingerprint>.<deflate + base64url body>
+//   #h=v1.<body length>.<SHA-256 of the whole text, 64 hex characters>.<deflate + base64url body>
 // The length up front lets the receiving desk say "812 of 1,240 characters arrived" when a
-// chat app cuts the link short. The fingerprint tells the receiver the text is whole.
+// chat app cuts the link short. The fingerprint is checked in full before anything is added: a link that changed on the way is refused.
 import { canonicalize, sha256Hex } from "./canon.mjs";
 
-const LINK_RE = /^v1\.(\d{1,9})\.([0-9a-f]{8})\.([A-Za-z0-9_-]*)/;
+const LINK_RE = /^v1\.(\d{1,9})\.([0-9a-f]{64})\.([A-Za-z0-9_-]*)/;
 
 function toBase64Url(bytes) {
   let binary = "";
@@ -31,7 +31,7 @@ export async function encodeHandoff(payload) {
   const json = canonicalize(payload);
   const fingerprint = await sha256Hex(json);
   const body = toBase64Url(await pipe(new TextEncoder().encode(json), new CompressionStream("deflate-raw")));
-  return { hash: `#h=v1.${body.length}.${fingerprint.slice(0, 8)}.${body}`, fingerprint, length: body.length };
+  return { hash: `#h=v1.${body.length}.${fingerprint}.${body}`, fingerprint, length: body.length };
 }
 
 /** Find the part after "#h=" in a pasted link, a full address or the fragment alone. */
@@ -68,7 +68,7 @@ export async function decodeHandoff(input) {
     return { ok: false, reason: "corrupt" };
   }
   const fingerprint = await sha256Hex(canonicalize(payload));
-  if (fingerprint.slice(0, 8) !== m[2]) return { ok: false, reason: "fingerprint" };
+  if (fingerprint !== m[2]) return { ok: false, reason: "fingerprint" };
   return { ok: true, payload, fingerprint };
 }
 

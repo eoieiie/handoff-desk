@@ -63,6 +63,7 @@ test("two desks: a request goes out, is decided, and the answer comes back", asy
     await ben.page.waitForSelector("html[data-ready='true']");
     await ben.page.getByText("Harbor Hall").first().waitFor();
     await shot(ben.page, "03-ben-card");
+    await ben.page.getByText("Add a note").click();
     await ben.page.getByRole("textbox", { name: /A note for the reply/ }).fill("Book it for the 21st.");
     await ben.page.getByRole("button", { name: /^A · Harbor Hall/ }).click();
   });
@@ -131,11 +132,18 @@ test("a received request: a quote that is not in the request blocks the choice u
   const ada = await receive(h);
   await ada.page.getByText("Draft from the assistant").waitFor({ timeout: 40000 });
   assert.match(await ada.page.locator("#stage").innerText(), /not in the request|not found|not part of/i);
-  await ada.page.getByRole("button", { name: /^A · Harbor Hall/ }).click();
-  await ada.page.getByText(/quotes that are not in the request/i).first().waitFor();
+  // The stop comes first: why choosing is paused, what is wrong, and the way out, with the buttons held back.
+  await ada.page.getByText("Choosing is paused.").waitFor();
+  assert.match(await ada.page.locator(".decide-bar .stop").innerText(), /quote in the draft is not in the request/i);
+  await ada.page.getByText("Draft needs a fix").first().waitFor();
+  assert.equal(await ada.page.getByRole("button", { name: /^A · Harbor Hall/ }).isDisabled(), true);
+  // The desk refuses the choice by itself, whatever the page shows.
+  const refused = await ada.page.evaluate(async () => { const id = (await window.__desk.desk.listItems()).find((i) => i.dir === "in").id; return window.__desk.desk.chooseOption(id, "a", window.__desk.ctx.PERSON, {}); });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.reason, "locked");
   assert.equal(await ada.page.evaluate(async () => (await window.__desk.desk.listItems()).find((i) => i.dir === "in").status), "accepted");
   await shot(ada.page, "06-blocked");
-  await ada.page.getByRole("button", { name: "Remove the draft" }).click();
+  await ada.page.getByRole("button", { name: "Remove the draft and decide without it" }).click();
   await ada.page.getByRole("button", { name: /^A · Harbor Hall/ }).click();
   await ada.page.getByRole("heading", { name: /Reply ready/ }).waitFor();
 });
@@ -143,13 +151,18 @@ test("a received request: a quote that is not in the request blocks the choice u
 test("the page fits a phone, a tablet and a laptop without sideways scrolling", async (t) => {
   const h = await startHarness({ dist: DIST, respond: scripted });
   t.after(() => h.close());
-  for (const width of [360, 820, 1280]) {
-    const ada = await h.open("ada", { viewport: { width, height: 800 } });
+  for (const [width, height] of [[360, 800], [360, 667], [820, 800], [1280, 800]]) {
+    const ada = await h.open("ada", { viewport: { width, height } });
     await ada.page.getByRole("button", { name: "Try an example request" }).click();
     await ada.page.getByRole("heading", { name: /Example: pick a venue/ }).waitFor();
     const wide = await ada.page.evaluate(() => ({ page: document.documentElement.scrollWidth, window: window.innerWidth }));
     assert.ok(wide.page <= wide.window, `${width}px: the page is ${wide.page}px wide`);
-    await shot(ada.page, `07-width-${width}`);
+    // The choice buttons are in the first screen, even on a small phone.
+    for (const name of [/^A · Harbor Hall/, /^B · Loft Studio/]) {
+      const box = await ada.page.getByRole("button", { name }).boundingBox();
+      assert.ok(box && box.y >= 0 && box.y + box.height <= height, `${width}x${height}: ${name} is not in the first screen (${JSON.stringify(box)})`);
+    }
+    if (height === 800) await shot(ada.page, `07-width-${width}`);
     await ada.ctx.close();
   }
 });

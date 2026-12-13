@@ -346,7 +346,7 @@ export class Desk {
     return { ok: true, item };
   }
 
-  /** The link exists only after approval (GATE-01). */
+  /** The desk hands out the link only after approval (GATE-01). */
   async getOutgoingLink(id) {
     const item = await this._get(id);
     if (item.dir !== "out" || !["approved", "sent", "done", "declined"].includes(item.status) || !item.approval) throw new GateError("Nothing can leave before a person approves it.");
@@ -521,7 +521,7 @@ export class Desk {
     return { ok: true, item, link: `${item.request.from.desk}/${hash}` };
   }
 
-  /** The reply's link exists only after approval (GATE-01). */
+  /** The desk hands out the reply's link only after approval (GATE-01). */
   async getReplyLink(id) {
     const item = await this._get(id);
     if (!item.reply_out || !item.approval || !["approved", "done", "declined"].includes(item.status)) throw new GateError("Nothing can leave before a person approves it.");

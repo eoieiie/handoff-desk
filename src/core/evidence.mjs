@@ -1,5 +1,5 @@
 // Evidence for a reply. A quote counts only when its words are in the request or an
-// attached or reference text, character for character (EVID-02). Without any evidence a
+// attached or reference text, once spaces, quote marks and dashes are tidied the same way on both sides (EVID-02). Without any evidence a
 // reply cannot be released as done (EVID-01).
 
 const normalize = (text) =>

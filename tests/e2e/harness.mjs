@@ -76,7 +76,7 @@ export async function startHarness({ dist, respond, ports = { ada: 4731, ben: 47
           sessionStorage.setItem("nsweb-byok-model", modelName);
           sessionStorage.setItem("nsweb-byok-router", router);
         } catch { /* storage not available */ }
-      }, { key: KEY, router: urls.model, modelName: "fake-model" });
+      }, { key: KEY, router: urls.model, modelName: "example-model" });
     }
     await page.goto(urls[which]);
     await page.waitForSelector("html[data-ready='true']", { timeout: 20000 });

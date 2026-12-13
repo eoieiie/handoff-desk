@@ -34,7 +34,7 @@ const timer = (() => {
 const FINISHED = ["done", "declined", "discarded"];
 /** The list tab where an item belongs, so selecting it shows it in its place. */
 function tabFor(item, current) {
-  if (item.dir === "out") return FINISHED.includes(item.status) ? "done" : "sent";
+  if (item.dir === "out") return FINISHED.includes(item.status) ? "done" : item.status === "staged" ? "tonight" : "sent";
   if (FINISHED.includes(item.status)) return "done";
   return current === "tonight" && data?.plan.tonight.some((c) => c.id === item.id) ? "tonight" : "inbox";
 }
@@ -54,6 +54,9 @@ async function load() {
     intact: state.view === "activity" ? await desk.verifyLedger() : { ok: true },
   };
   if (state.selected && !items.some((i) => i.id === state.selected)) state.selected = null;
+  // The list follows the request being read: once it is approved or sent, it is listed in its new place.
+  const reading = items.find((i) => i.id === state.selected);
+  if (reading && state.view === "item") state.tab = tabFor(reading, state.tab);
   if (!state.selected && state.view === "item") {
     const first = (state.tab === "tonight" ? data.plan.tonight.map((c) => c.id) : []).concat(items.filter((i) => ["new", "accepted", "staged", "approved"].includes(i.status)).map((i) => i.id))[0];
     if (first) state.selected = first;
@@ -91,7 +94,7 @@ function onDeskChanged() {
     data.items.forEach((i) => known.add(i.id));
     if (fresh && !typing()) {
       state.notice = { tone: "ok", text: `Prepared for ${fresh.request.to.name}. Read it, then approve it if it is right.` };
-      state.selected = fresh.id; state.view = "item"; state.tab = "sent";
+      state.selected = fresh.id; state.view = "item"; state.tab = "tonight";
     }
     // The person's own edits to the request being written are already on the screen.
     if (!fresh && state.view === "compose" && data.compose.version === state.composeSeen && signature(data) === shown) return;

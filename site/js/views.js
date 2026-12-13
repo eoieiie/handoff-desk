@@ -10,12 +10,16 @@ import { prepareHandoff } from "../core/handoff.mjs";
 import { exampleFields, exampleDue } from "./example.js";
 
 const STATUS = {
-  in: { new: ["New", "new"], accepted: ["Preparing", "work"], approved: ["Reply ready", "ready"], done: ["Replied", "done"], declined: ["Declined", "declined"] },
-  out: { staged: ["Needs your approval", "new"], approved: ["Approved", "ready"], sent: ["Sent, waiting", "work"], done: ["Answered", "done"], declined: ["Declined", "declined"], discarded: ["Discarded", "declined"] },
+  in: { new: ["New", "new"], accepted: ["Help requested", "work"], approved: ["Reply ready, not passed on", "ready"], done: ["Replied", "done"], declined: ["Declined", "declined"] },
+  out: { staged: ["Needs your approval", "new"], approved: ["Approved, not passed on", "ready"], sent: ["Sent, waiting for an answer", "work"], done: ["Answer arrived", "ready"], declined: ["Declined", "declined"], discarded: ["Discarded", "declined"] },
 };
-export const statusOf = (item) => STATUS[item.dir === "in" ? "in" : "out"][item.status] ?? [item.status, "work"];
+/** [label, tone]. A draft the checks stopped says "Draft needs a fix"; one they passed says "Draft ready". */
+export const statusOf = (item, locked) => {
+  if (item.dir === "in" && item.status === "accepted" && item.draft) return locked ? ["Draft needs a fix", "bad"] : ["Draft ready to read", "ready"];
+  return STATUS[item.dir === "in" ? "in" : "out"][item.status] ?? [item.status, "work"];
+};
 const LETTER = (i) => String.fromCharCode(65 + i);
-const chip = (item) => { const [label, tone] = statusOf(item); return h("span", { class: `chip chip-${tone}` }, h("i", { class: "dot", "aria-hidden": "true" }), label); };
+const chip = (item, locked) => { const [label, tone] = statusOf(item, locked); return h("span", { class: `chip chip-${tone}` }, h("i", { class: "dot", "aria-hidden": "true" }), label); };
 const peerOf = (ctx, item) => (item.dir === "in" ? item.request.from.name : item.request.to.name);
 const btn = (label, props = {}) => h("button", { type: "button", ...props }, label);
 
@@ -37,21 +41,39 @@ export function rail(ctx) {
   const tonight = data.plan.tonight.map((c) => byId.get(c.id)).filter(Boolean);
   const later = data.plan.later.map((c) => byId.get(c.id)).filter(Boolean);
   const open = items.filter((i) => i.dir === "in" && ["new", "accepted", "approved"].includes(i.status));
-  const sent = items.filter((i) => i.dir === "out" && ["staged", "approved", "sent"].includes(i.status));
+  const toApprove = items.filter((i) => i.dir === "out" && i.status === "staged");
+  const toPassOn = items.filter((i) => i.dir === "out" && i.status === "approved");
+  const waiting = items.filter((i) => i.dir === "out" && i.status === "sent");
   const closed = data.items.filter((i) => ["done", "declined", "discarded"].includes(i.status));
-  const tabs = [["tonight", "Tonight", tonight.length], ["inbox", "Inbox", open.length], ["sent", "Sent", sent.length], ["done", "Done", closed.length]];
-  const list = { tonight, inbox: open, sent, done: closed }[state.tab] ?? [];
+  const tabs = [["tonight", "Tonight", tonight.length + toApprove.length], ["inbox", "Inbox", open.length], ["sent", "Sent", toPassOn.length + waiting.length], ["done", "Done", closed.length]];
   const row = (item, minutes) => h("li", {}, h("button", { type: "button", class: `row${state.selected === item.id && !["compose", "link", "activity", "settings"].includes(state.view) ? " on" : ""}`, onClick: () => ctx.select(item.id) },
     h("span", { class: `dot tone-${statusOf(item)[1]}`, "aria-hidden": "true" }),
     h("span", { class: "row-main" }, h("span", { class: "row-title" }, item.request.title), h("span", { class: "row-meta" }, `${item.dir === "in" ? "from" : "to"} ${peerOf(ctx, item)} · ${item.request.card?.due ? `due ${when(item.request.card.due, ctx.OWNER.tz)}` : "no date"}`)),
     minutes ? h("span", { class: "row-min" }, `${minutes} min`) : null));
   const minutesById = new Map(data.plan.tonight.map((c) => [c.id, c.minutes]));
+  const head = (text, sub) => h("p", { class: "rail-head" }, text, sub ? h("span", {}, sub) : null);
+  const rows = (list, withMinutes) => h("ul", { class: "rows" }, list.map((i) => row(i, withMinutes ? minutesById.get(i.id) : null)));
+  const next = `Next review ${when(data.plan.review_at, ctx.OWNER.tz)}`;
+  let body;
+  if (state.tab === "tonight") {
+    body = [
+      toApprove.length ? [head(`To approve · ${toApprove.length}`), rows(toApprove)] : null,
+      tonight.length ? [head(`${plural(tonight.length, "request")} to decide · about ${data.plan.minutes} min (estimate)`, next), rows(tonight, true)]
+        : toApprove.length ? head("Nothing to decide tonight.", next) : [head("Nothing to decide tonight.", next), h("p", { class: "rail-empty" }, "Requests wait here for the review.")],
+      later.length ? h("div", { class: "later" }, head("Later"), rows(later)) : null,
+    ];
+  } else if (state.tab === "sent") {
+    body = toPassOn.length || waiting.length
+      ? [toPassOn.length ? [head(`Approved, not passed on · ${toPassOn.length}`), rows(toPassOn)] : null, waiting.length ? [head(`Waiting for an answer · ${waiting.length}`), rows(waiting)] : null]
+      : h("p", { class: "rail-empty" }, "Nothing waiting for a reply.");
+  } else {
+    const list = state.tab === "inbox" ? open : closed;
+    body = list.length ? rows(list) : h("p", { class: "rail-empty" }, state.tab === "inbox" ? "No open requests." : "Nothing finished yet.");
+  }
   return [
     h("div", { class: "tabs", role: "tablist" }, tabs.map(([key, label, n]) => h("button", { type: "button", role: "tab", "aria-selected": state.tab === key ? "true" : "false", class: `tab${state.tab === key ? " on" : ""}`, onClick: () => ctx.tab(key) }, label, n ? h("b", { class: "count" }, String(n)) : null))),
-    state.tab === "tonight" ? h("p", { class: "rail-head" }, tonight.length ? `${plural(tonight.length, "request")} · about ${data.plan.minutes} min (estimate)` : "Nothing to decide tonight.", h("span", {}, `Next review ${when(data.plan.review_at, ctx.OWNER.tz)}`)) : null,
-    list.length ? h("ul", { class: "rows" }, list.map((i) => row(i, state.tab === "tonight" ? minutesById.get(i.id) : null))) : h("p", { class: "rail-empty" }, { tonight: "Requests wait here for the review.", inbox: "No open requests.", sent: "Nothing waiting for a reply.", done: "Nothing finished yet." }[state.tab]),
-    state.tab === "tonight" && later.length ? h("div", { class: "later" }, h("p", { class: "rail-head" }, "Later"), h("ul", { class: "rows" }, later.map((i) => row(i)))) : null,
-  ];
+    body,
+  ].flat(Infinity).filter(Boolean);
 }
 
 // ---- the stage ------------------------------------------------------------------------------------------
@@ -105,9 +127,10 @@ function checklist(ctx, item, checks) {
 function optionBlock(ctx, item, o, i, extras) {
   const rec = item.request.card.recommendation;
   const isRec = rec?.option === o.id;
-  return h("div", { class: `option${isRec ? " rec" : ""}` },
+  const chosen = extras.chosen === o.id;
+  return h("div", { class: `option${isRec ? " rec" : ""}${chosen ? " chosen" : ""}` },
     h("span", { class: "letter", "aria-hidden": "true" }, LETTER(i)),
-    h("div", {}, h("p", { class: "option-title" }, o.title, isRec ? h("span", { class: "badge" }, "Recommended") : null),
+    h("div", {}, h("p", { class: "option-title" }, o.title, isRec ? h("span", { class: "badge" }, "Recommended") : null, chosen ? h("span", { class: "badge badge-chosen" }, `✓ ${extras.chosenLabel ?? "Chosen"}`) : null),
       h("p", { class: "option-changes" }, o.changes),
       extras.differences?.[o.id] ? h("p", { class: "option-diff" }, `How it differs: ${extras.differences[o.id]}`) : null,
       isRec ? h("p", { class: "option-why" }, rec.why, extras.reason_for_you ? h("span", {}, ` For you: ${extras.reason_for_you}`) : null) : null));
@@ -160,7 +183,8 @@ function undecidedBlock(ctx, item) {
     h("div", { class: "edit" }, h("p", { class: "muted" }, need[0]), inputs, btn("Add it myself", { onClick: save })));
 }
 
-function decideBlock(ctx, item) {
+/** The bar with the choice buttons. It sits under the options and stays in view on a phone. */
+function decideBar(ctx, item, checks) {
   const note = h("input", { type: "text", maxlength: "280", "aria-label": "A note for the reply (optional)", placeholder: "A note with your choice (optional)" });
   const override = h("input", { type: "text", maxlength: "200", placeholder: "Why send it anyway?", "aria-label": "Why send it anyway", hidden: true });
   const warn = h("p", { class: "muted", hidden: true });
@@ -172,14 +196,24 @@ function decideBlock(ctx, item) {
     if (r.reason === "warnings") override.hidden = false;
   };
   const pending = Boolean(item.view.pending_tag);
+  const locked = Boolean(checks?.locked);
+  const bad = checks?.evidence.badCount ?? 0;
+  const stop = locked
+    ? h("p", { class: "stop", role: "status" }, h("b", {}, "Choosing is paused. "), checks.evidence.items.length === 0 ? "The draft has no evidence yet. " : `${bad === 1 ? "A quote" : `${bad} quotes`} in the draft ${bad === 1 ? "is" : "are"} not in the request. `,
+      ctx.canEditDraft(item) ? btn("Remove the draft and decide without it", { class: "link", onClick: () => ctx.act(() => ctx.desk.editDraft(item.id, { text: "", evidence: [] }, ctx.PERSON), "Draft removed. You can decide without it.") }) : null)
+    : pending ? h("p", { class: "stop", role: "status" }, h("b", {}, "Choosing is paused. "), "The card is being remade. The assistant adds the missing part, or add it yourself below.") : null;
+  return h("section", { class: "decide-bar", "aria-label": "Decide" }, stop, override, warn,
+    h("details", { class: "fold small note-fold" }, h("summary", {}, "Add a note"), note),
+    h("div", { class: "choices" }, item.request.card.options.map((o, i) => btn(`${LETTER(i)} · ${o.title}`, { class: "choice", disabled: pending || locked, onClick: choose(o) }))));
+}
+
+/** The other ways out of a card: ask for help, say it is unclear, or decline. */
+function moreBlock(ctx, item, prepare) {
   const tagButtons = Object.entries(TAGS).map(([tag, label]) => btn(label, { class: "tag", onClick: async () => { await ctx.act(() => ctx.desk.cantDecide(item.id, tag, ctx.PERSON), null); ctx.say(`The card “${item.request.title}” (request ${item.id}) is unclear: ${label.toLowerCase()}. Remake it, then tell me it is ready.`); } }));
   const reason = h("input", { type: "text", maxlength: "300", placeholder: "Why? The sender will read this.", "aria-label": "Reason for declining" });
-  return h("section", { class: "decide", "aria-label": "Decide" },
-    note, override, warn,
-    h("div", { class: "choices" }, item.request.card.options.map((o, i) => btn(`${LETTER(i)} · ${o.title}`, { class: `choice${item.request.card.recommendation?.option === o.id ? " rec" : ""}`, disabled: pending, onClick: choose(o) }))),
-    h("div", { class: "more" },
-      h("details", { class: "fold small" }, h("summary", {}, "I can't decide yet"), h("div", { class: "tags" }, tagButtons)),
-      h("details", { class: "fold small" }, h("summary", {}, "Decline"), h("div", { class: "edit" }, reason, btn("Decline with this reason", { onClick: () => ctx.act(() => ctx.desk.decline(item.id, reason.value, ctx.PERSON), "Declined.", item) })))));
+  return h("div", { class: "more" }, prepare,
+    h("details", { class: "fold small" }, h("summary", {}, "I can't decide yet"), h("div", { class: "tags" }, tagButtons)),
+    h("details", { class: "fold small" }, h("summary", {}, "Decline"), h("div", { class: "edit" }, reason, btn("Decline with this reason", { onClick: () => ctx.act(() => ctx.desk.decline(item.id, reason.value, ctx.PERSON), "Declined.", item) }))));
 }
 
 function linkRow(ctx, label, getLink, released, how) {
@@ -210,12 +244,13 @@ function incomingView(ctx, item) {
   const extras = item.view.extras ?? {};
   const open = ["new", "accepted"].includes(item.status);
   ctx.timer.start(item.id, open ? () => ctx.desk.openCard(item.id, ctx.PERSON) : null);
-  const head = h("header", { class: "card-head" }, chip(item), h("span", { class: "muted" }, `From ${r.from.name} · received ${when(item.received_at, tz)} · ${card.due ? `due ${when(card.due, tz)}` : "no date"}${r.fields?.before_review ? " · due before your review" : ""}`), h("h2", {}, r.title));
+  const head = h("header", { class: "card-head" }, chip(item, checks?.locked), h("span", { class: "muted" }, `From ${r.from.name} · received ${when(item.received_at, tz)} · ${card.due ? `due ${when(card.due, tz)}` : "no date"}${r.fields?.before_review ? " · due before your review" : ""}`), h("h2", {}, r.title));
   const situation = h("p", { class: "situation" }, extras.situation_plain ?? card.situation);
   const checked = extras.already_checked?.length ? h("p", { class: "muted" }, `Already looked at: ${extras.already_checked.join("; ")}`) : null;
-  const options = h("div", { class: "options" }, card.options.map((o, i) => optionBlock(ctx, item, o, i, extras)));
+  const decidedWith = ["done", "declined"].includes(item.status) ? item.reply_out?.payload?.choice : null;
+  const options = h("div", { class: "options" }, card.options.map((o, i) => optionBlock(ctx, item, o, i, { ...extras, chosen: decidedWith, chosenLabel: "Your choice" })));
   const late = h("p", { class: "late" }, h("b", {}, "If this is late: "), card.if_late);
-  const prepare = open && !item.draft ? h("div", { class: "buttons" }, btn("Get help preparing", { onClick: async () => { if (item.status === "new") await ctx.desk.accept(item.id, ctx.PERSON); ctx.say(`Prepare an answer to “${item.request.title}” (request ${item.id}).`); } })) : null;
+  const prepare = open && !item.draft ? btn("Get help preparing", { onClick: async () => { if (item.status === "new") await ctx.desk.accept(item.id, ctx.PERSON); ctx.say(`Prepare an answer to “${item.request.title}” (request ${item.id}).`); } }) : null;
   if (item.status === "approved") return h("section", { class: "panel card" }, head, situation, h("div", { class: "ready" }, h("h3", {}, `Reply ready: ${card.options.find((o) => o.id === item.approval.option)?.title ?? "your reply"}`),
     goesOut(item),
     h("p", { class: "muted" }, `Fingerprint ${item.reply_out.fp.slice(0, 8)}. It reaches ${r.from.name} only when you pass the link on.`),
@@ -230,8 +265,8 @@ function incomingView(ctx, item) {
         h("div", { class: "buttons" }, btn("Send a correction", { onClick: () => ctx.act(() => ctx.desk.startCorrection(item.id, ctx.PERSON), "The first reply stays in the log. Decide again.") }))),
       options, materialBlock(item));
   }
-  return h("section", { class: "panel card" }, head, situation, checked, options, late, prepare,
-    item.view.pending_tag ? undecidedBlock(ctx, item) : null, draftBlock(ctx, item, checks), checklist(ctx, item, checks), decideBlock(ctx, item), materialBlock(item));
+  return h("section", { class: "panel card" }, head, situation, checked, options, late, decideBar(ctx, item, checks), moreBlock(ctx, item, prepare),
+    item.view.pending_tag ? undecidedBlock(ctx, item) : null, draftBlock(ctx, item, checks), checklist(ctx, item, checks), materialBlock(item));
 }
 
 // ---- a request that went out ---------------------------------------------------------------------------
@@ -239,8 +274,10 @@ function incomingView(ctx, item) {
 function requestBody(ctx, item) {
   const r = item.request;
   const waiting = item.status === "staged";
+  const reply = item.reply_in?.payload;
+  const extras = reply?.status === "done" ? { chosen: reply.choice, chosenLabel: `${r.to.name}'s choice` } : {};
   return [h("p", { class: "situation" }, r.card.situation),
-    h("div", { class: "options" }, r.card.options.map((o, i) => optionBlock(ctx, { request: r }, o, i, {}))),
+    h("div", { class: "options" }, r.card.options.map((o, i) => optionBlock(ctx, { request: r }, o, i, extras))),
     h("p", { class: "late" }, h("b", {}, "If this is late: "), r.card.if_late),
     h("details", { class: "fold", open: waiting }, h("summary", {}, `Exactly what goes out · ${plural(r.attachments.length + 1, "text")}`), h("h4", {}, "Request"), h("p", { class: "material" }, r.text), r.attachments.map((a) => [h("h4", {}, a.name), h("p", { class: "material" }, a.text)]))];
 }
@@ -254,7 +291,7 @@ function outgoingView(ctx, item) {
   if (item.status === "staged") {
     const why = h("input", { type: "text", maxlength: "200", placeholder: "Why send it anyway?", "aria-label": "Why send it anyway" });
     tail = h("div", { class: "ready" }, h("h3", {}, "Read it, then approve"),
-      h("p", { class: "muted" }, `This is exactly what ${r.to.name} will receive. Approving makes a link that you pass on yourself.`),
+      h("p", { class: "muted" }, `This is exactly what ${r.to.name} will receive. Approving lets you copy a link, and you pass it on yourself.`),
       item.privacy.length ? h("p", { class: "notice notice-bad" }, `It holds ${item.privacy.map((f) => f.label).join(", ")}. Take it out, or say why it should go.`, why) : null,
       h("div", { class: "buttons" }, btn("Approve", { class: "primary", onClick: async () => { const x = await ctx.desk.approveOutgoing(item.id, ctx.PERSON, { override_reason: why.value }); if (!x.ok) return toast(x.message); toast("Approved. Copy the link when you are ready."); ctx.refresh(); } }), btn("Discard", { onClick: () => ctx.act(() => ctx.desk.discardOutgoing(item.id, ctx.PERSON), "Discarded.") })));
   } else if (["approved", "sent"].includes(item.status)) {

@@ -37,8 +37,8 @@ test("TEXT-02c a changed character is refused", async () => {
 test("TEXT-02d a link rebuilt with new text but the old fingerprint is refused", async () => {
   const a = await encodeHandoff(goodRequest({ text: "Original request text for the venue." }));
   const b = await encodeHandoff(goodRequest({ text: "Edited request text for the venue!!" }));
-  const [, , , bodyB] = b.hash.slice(3).split(/\.(?=[^.]*$)/)[0].split(".").length ? [0, 0, 0, b.hash.slice(b.hash.indexOf(".", b.hash.indexOf(".") + 1) + 10)] : [];
-  const forged = `#h=v1.${b.length}.${a.fingerprint.slice(0, 8)}.${bodyB}`;
+  const bodyB = b.hash.split(".")[3];
+  const forged = `#h=v1.${b.length}.${a.fingerprint}.${bodyB}`;
   const result = await decodeHandoff(forged);
   assert.equal(result.ok, false);
   assert.equal(result.reason, "fingerprint");
@@ -52,7 +52,7 @@ test("TEXT-02e punctuation after a pasted link does not break it, and a whole ad
   }
   assert.equal(extractFragment("nothing here"), null);
   assert.equal((await decodeHandoff("nothing here")).reason, "format");
-  assert.equal((await decodeHandoff("#h=v1.5.abcd1234.xyz")).reason, "truncated");
+  assert.equal((await decodeHandoff(`#h=v1.5.${"ab".repeat(32)}.xyz`)).reason, "truncated");
 });
 
 test("TEXT-02f the same handoff as a file opens, and a changed file does not", async () => {

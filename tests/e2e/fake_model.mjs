@@ -24,7 +24,7 @@ export async function startFakeModel({ port, host = "127.0.0.1", respond }) {
     const path = new URL(req.url, "http://x").pathname;
     if (req.method === "GET" && path.endsWith("/models")) {
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ object: "list", data: [{ id: "fake-model", object: "model" }] }));
+      res.end(JSON.stringify({ object: "list", data: [{ id: "example-model", object: "model" }] }));
       return;
     }
     if (req.method === "POST" && path.endsWith("/chat/completions")) {
@@ -33,10 +33,10 @@ export async function startFakeModel({ port, host = "127.0.0.1", respond }) {
       const entry = { n: log.length + 1, auth: String(req.headers.authorization ?? ""), body };
       log.push(entry);
       const answer = respond(body, entry) ?? { content: "(nothing scripted for this turn)" };
-      const chunk = (delta, finish = null) => `data: ${JSON.stringify({ id: `chatcmpl-${entry.n}`, object: "chat.completion.chunk", created: 0, model: body.model ?? "fake-model", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+      const chunk = (delta, finish = null) => `data: ${JSON.stringify({ id: `chatcmpl-${entry.n}`, object: "chat.completion.chunk", created: 0, model: body.model ?? "example-model", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
       if (body.stream === false) {
         res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ id: `chatcmpl-${entry.n}`, object: "chat.completion", model: body.model ?? "fake-model", choices: [{ index: 0, finish_reason: answer.toolCalls?.length ? "tool_calls" : "stop", message: { role: "assistant", content: answer.content ?? "", tool_calls: (answer.toolCalls ?? []).map((tc, i) => ({ id: `call_${entry.n}_${i}`, type: "function", function: { name: tc.name, arguments: JSON.stringify(tc.args ?? {}) } })) } }] }));
+        res.end(JSON.stringify({ id: `chatcmpl-${entry.n}`, object: "chat.completion", model: body.model ?? "example-model", choices: [{ index: 0, finish_reason: answer.toolCalls?.length ? "tool_calls" : "stop", message: { role: "assistant", content: answer.content ?? "", tool_calls: (answer.toolCalls ?? []).map((tc, i) => ({ id: `call_${entry.n}_${i}`, type: "function", function: { name: tc.name, arguments: JSON.stringify(tc.args ?? {}) } })) } }] }));
         return;
       }
       res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });

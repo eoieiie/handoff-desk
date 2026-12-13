@@ -231,7 +231,7 @@ class SiteActions {
   static stageRequest() {
     return {
       name: "stage_request",
-      description: `Put the request the other desk's assistant just prepared into ${OWNER.name}'s approval queue. It takes no arguments: the prepared request is private context that no model sees or copies. Nothing is sent. ${OWNER.name} reads the exact text and approves it on the page, and only then a link exists. Call it once, after the other assistant said the request is ready. Never tell ${OWNER.name} it was sent.`,
+      description: `Put the request the other desk's assistant just prepared into ${OWNER.name}'s approval queue. It takes no arguments: the prepared request is private context that no model sees or copies. Nothing is sent. ${OWNER.name} reads the exact text and approves it on the page, and only then does the page give out a link. Call it once, after the other assistant said the request is ready. Never tell ${OWNER.name} it was sent.`,
       effect: "write",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       slyData: { reads: ["handoff"], writes: [] },
