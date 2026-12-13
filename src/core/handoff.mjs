@@ -1,0 +1,113 @@
+// Building and checking what travels between desks: a request (a decision card with its
+// material) and a reply. prepareHandoff() is what a desk's public intake agent calls. It is
+// code, not a model: a card with gaps is not passed on, private details stop it, and a due
+// time before the owner's next review is raised with the caller (ASK-04, PRIV-03, RVW-07).
+import { validateCard, describeGaps } from "./card.mjs";
+import { scan, describeFindings } from "./privacy.mjs";
+import { encodeHandoff } from "./link.mjs";
+import { nextReview, reviewFor, dueBeforeReview, DEFAULT_REVIEW } from "./review.mjs";
+import { receivedSentence } from "./words.mjs";
+
+export const LIMITS = Object.freeze({ title: 140, text: 20000, attachmentText: 20000, attachments: 5 });
+
+export function newId(prefix, rng = Math.random) {
+  let s = "";
+  while (s.length < 10) s += Math.floor(rng() * 36).toString(36);
+  return `${prefix}_${s}`;
+}
+
+const str = (v) => (typeof v === "string" ? v.trim() : "");
+const isOrigin = (v) => /^https?:\/\/[^\s/]+$/.test(str(v));
+
+/** The sentence an intake agent says about when the owner will look at it. */
+export function reviewSentence(owner, review, when) {
+  const r = { ...DEFAULT_REVIEW, ...review };
+  const base = `${owner} reviews once a day at ${r.time} (${r.tz}).`;
+  return `${base} ${when.tomorrow ? `Sent after ${r.cutoff}, so it is in tomorrow's review.` : "It is in tonight's review."}`;
+}
+
+/**
+ * @param {object} args what the calling agent gives: from_name, from_desk_id, from_desk, title, text,
+ *   done_when, deliverable?, card, attachments?, due_choice?
+ * @param {{owner: {name: string, id: string, origin: string}, review: object, require?: string[]}} intake the owner's public rules
+ * @param {{now: Date, rng?: () => number}} env
+ */
+export async function prepareHandoff(args, intake, { now, rng = Math.random }) {
+  const a = args ?? {};
+  const missing = [];
+  for (const key of ["from_name", "from_desk_id", "title", "text"]) if (!str(a[key])) missing.push(key);
+  if (!isOrigin(a.from_desk)) missing.push("from_desk");
+  for (const key of intake.require ?? ["done_when"]) if (!str(a[key]) && !str(a.card?.[key])) missing.push(key);
+  const attachments = Array.isArray(a.attachments) ? a.attachments : [];
+  const cardCheck = validateCard(a.card);
+  for (const m of cardCheck.missing) missing.push(`card.${m}`);
+  const problems = [...cardCheck.problems];
+  if (str(a.title).length > LIMITS.title) problems.push(`title is longer than ${LIMITS.title} characters`);
+  if (str(a.text).length > LIMITS.text) problems.push(`text is longer than ${LIMITS.text} characters`);
+  if (attachments.length > LIMITS.attachments) problems.push(`more than ${LIMITS.attachments} attachments`);
+  if (attachments.some((x) => !str(x?.name) || typeof x?.text !== "string" || x.text.length > LIMITS.attachmentText)) problems.push("an attachment has no name or is too long");
+  if (missing.length || problems.length) {
+    return { ok: false, reason: "incomplete", missing, problems, ask: describeGaps({ missing, problems }) + " Ask the sender for these, then call again with the whole request." };
+  }
+
+  const everything = [a.title, a.text, a.card.situation, a.card.if_late, a.card.recommendation.why, ...a.card.options.flatMap((o) => [o.title, o.changes]), ...attachments.map((x) => x.text)].join("\n");
+  const found = scan(everything);
+  if (found.length) {
+    return { ok: false, reason: "private", findings: describeFindings(found).map(({ kind, label }) => ({ kind, label })), ask: "The request holds personal details. Remove them from the request and call again; do not repeat them in your answer." };
+  }
+
+  const received = now;
+  const when = reviewFor(received, intake.review);
+  let flagged = false;
+  if (dueBeforeReview(a.card.due, received, intake.review)) {
+    if (a.due_choice === "flag") flagged = true;
+    else {
+      return {
+        ok: false, reason: "due_before_review", next_review_at: when.at.toISOString(),
+        ask: `The due time is before ${intake.owner.name}'s next review (${when.at.toISOString()}). Either call again with due_choice "flag" to mark it "due before review", or set card.due after that time and call again.`,
+      };
+    }
+  }
+
+  const id = newId("r", rng);
+  const payload = {
+    v: 1, type: "request", id, created: received.toISOString(),
+    from: { name: str(a.from_name), desk_id: str(a.from_desk_id), desk: str(a.from_desk) },
+    to: { name: intake.owner.name, desk_id: intake.owner.id, desk: intake.owner.origin },
+    title: str(a.title), text: a.text,
+    fields: { deliverable: str(a.deliverable), done_when: str(a.done_when) || str(a.card.done_when), due: a.card.due, if_late: str(a.card.if_late), before_review: flagged },
+    card: {
+      situation: str(a.card.situation),
+      options: a.card.options.map((o) => ({ id: str(o.id), title: str(o.title), changes: str(o.changes) })),
+      recommendation: { option: str(a.card.recommendation.option), why: str(a.card.recommendation.why) },
+      due: a.card.due, if_late: str(a.card.if_late),
+    },
+    attachments: attachments.map((x) => ({ name: str(x.name), mime: str(x.mime) || "text/plain", text: x.text })),
+  };
+  const { hash, fingerprint, length } = await encodeHandoff(payload);
+  const sentence = reviewSentence(intake.owner.name, intake.review, when);
+  return {
+    ok: true, payload, hash, link: `${intake.owner.origin}/${hash}`, fingerprint, length,
+    receipt: {
+      ok: true, status: "ready_for_sender_approval", handoff_id: id, fingerprint: fingerprint.slice(0, 8), characters: length,
+      review: { at: when.at.toISOString(), tomorrow: when.tomorrow, due_before_review: flagged, text: sentence },
+      next_step: "The sender's person approves it on their own desk before anything leaves. Do not say it was sent.",
+      note: receivedSentence(intake.owner.name),
+    },
+  };
+}
+
+/** The reply that goes back with a person's choice. */
+export function buildReply({ item, owner, status, choice = null, note = "", result = "", evidence = [], reason = "", created, rng }) {
+  const req = item.request;
+  return {
+    v: 1, type: "reply", id: newId("p", rng), reply_to: req.id, request_fp: item.req_fp, created,
+    from: { name: owner.name, desk_id: owner.id, desk: owner.origin },
+    to: { name: req.from.name, desk_id: req.from.desk_id, desk: req.from.desk },
+    status, choice, note, result,
+    evidence: evidence.map((e) => ({ kind: e.kind, source: e.source ?? null, text: e.text })),
+    reason,
+  };
+}
+
+export { nextReview };

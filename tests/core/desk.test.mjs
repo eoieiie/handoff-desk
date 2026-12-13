@@ -1,0 +1,353 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { prepareHandoff } from "../../src/core/handoff.mjs";
+import { GateError } from "../../src/core/desk.mjs";
+import { world, intakeFor, intakeArgs, human, agent, ADA, goodRequest } from "./helpers.mjs";
+
+const Ada = human("Ada");
+const Ben = human("Ben");
+
+/** Ben's agent prepares a request, Ben approves and sends; Ada opens it. Returns the pieces. */
+async function sendRequest(w, over = {}) {
+  const prepared = await prepareHandoff(intakeArgs(over), intakeFor(), { now: w.now(), rng: w.rng });
+  assert.equal(prepared.ok, true, JSON.stringify(prepared));
+  const staged = await w.ben.stageOutgoing({ payload: prepared.payload, hash: prepared.hash }, agent("desk"));
+  await w.ben.approveOutgoing(staged.item.id, Ben);
+  const out = await w.ben.releaseOutgoing(staged.item.id, Ben);
+  const opened = await w.ada.openLink(out.link);
+  return { id: staged.item.id, prepared, out, opened };
+}
+
+const goodDraft = (over = {}) => ({
+  text: "Harbor Hall fits: the quote says the deposit is refundable until 14 February.",
+  evidence: [{ kind: "quote", source: "attachment:hall-quote.txt", text: "Deposit of 400 due on booking, refundable until 14 February." }],
+  review_hint: "Check the refund date in the quote.",
+  ...over,
+});
+
+test("GATE-01 a request an agent prepared has no link and no file until a person approves it", async () => {
+  const w = await world();
+  const prepared = await prepareHandoff(intakeArgs(), intakeFor(), { now: w.now(), rng: w.rng });
+  const { item } = await w.ben.stageOutgoing({ payload: prepared.payload, hash: prepared.hash }, agent("desk"));
+  assert.equal(item.status, "staged");
+  await assert.rejects(() => w.ben.getOutgoingLink(item.id), GateError);
+  const approved = await w.ben.approveOutgoing(item.id, Ben);
+  assert.equal(approved.item.status, "approved");
+  const { link, file } = await w.ben.getOutgoingLink(item.id);
+  assert.match(link, /^https:\/\/desk-a\.example\/#h=v1\./);
+  assert.match(file, /handoff-desk\/v1/);
+});
+
+test("APPR-01 an agent can accept, approve, decide, decline or send nothing", async () => {
+  const w = await world();
+  const { id, prepared } = await sendRequest(w);
+  const bot = agent("desk");
+  for (const call of [
+    () => w.ada.accept(id, bot), () => w.ada.chooseOption(id, "a", bot), () => w.ada.decline(id, "no thanks", bot),
+    () => w.ada.releaseReply(id, bot), () => w.ben.approveOutgoing(id, bot), () => w.ben.releaseOutgoing(id, bot), () => w.ada.editDraft(id, { text: "x" }, bot),
+    () => w.ada.setSettings({ private_words: [] }, bot), () => w.ada.cantDecide(id, "missing_info", bot), () => w.ada.undoReply(id, bot),
+  ]) await assert.rejects(call, GateError);
+  assert.equal((await w.ada.getItem(id)).status, "new");
+  const stagedByAgentOnly = await prepareHandoff(intakeArgs({ title: "Another venue question" }), intakeFor(), { now: w.now(), rng: w.rng });
+  const { item } = await w.ben.stageOutgoing({ payload: stagedByAgentOnly.payload }, bot);
+  await assert.rejects(() => w.ben.approveOutgoing(item.id, bot), GateError);
+  assert.ok(prepared.ok);
+});
+
+test("TEXT-01b / HAND-01 the request is stored exactly as it came, and opening it twice leaves one item", async () => {
+  const w = await world();
+  const { prepared, out, opened } = await sendRequest(w);
+  assert.equal(opened.ok, true);
+  assert.deepEqual(opened.item.request, prepared.payload);
+  assert.equal(opened.item.status, "new");
+  const again = await w.ada.openLink(out.link);
+  assert.equal(again.duplicate, true);
+  assert.equal((await w.ada.listItems()).length, 1);
+});
+
+test("TEXT-02h a link that was cut short adds nothing", async () => {
+  const w = await world();
+  const prepared = await prepareHandoff(intakeArgs(), intakeFor(), { now: w.now(), rng: w.rng });
+  const cut = prepared.link.slice(0, prepared.link.length - 150);
+  const r = await w.ada.openLink(cut);
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, "truncated");
+  assert.match(r.message, /Only [\d,]+ of [\d,]+ characters arrived/);
+  assert.equal((await w.ada.listItems()).length, 0);
+  assert.equal((await w.ada.ledger()).length, 0);
+});
+
+test("HAND-02 a request for someone else's desk is not added, and decline needs a reason", async () => {
+  const w = await world();
+  const prepared = await prepareHandoff(intakeArgs(), intakeFor(), { now: w.now(), rng: w.rng });
+  const wrong = await w.ben.openLink(prepared.link);
+  assert.equal(wrong.reason, "wrong_desk");
+  const { id } = await sendRequest(w, { title: "Second request about parking" });
+  assert.equal((await w.ada.decline(id, "  ", Ada)).reason, "reason");
+  assert.equal((await w.ada.decline(id, "Call me on 010-1234-5678", Ada)).reason, "warnings");
+  const d = await w.ada.decline(id, "I am away that week.", Ada);
+  assert.equal(d.ok, true);
+  assert.equal((await w.ada.getItem(id)).status, "declined");
+});
+
+test("EVID-02d a draft with a quote that is not in the request cannot be approved; a true one can", async () => {
+  const w = await world();
+  const { id } = await sendRequest(w);
+  assert.equal((await w.ada.accept(id, Ada)).ok, true);
+  await w.ada.saveDraft(id, goodDraft({ evidence: [{ kind: "quote", source: "request", text: "The hall guarantees a full refund at any time." }] }));
+  const locked = await w.ada.chooseOption(id, "a", Ada);
+  assert.equal(locked.ok, false);
+  assert.equal(locked.reason, "locked");
+  assert.equal((await w.ada.getItem(id)).status, "accepted");
+  await w.ada.saveDraft(id, goodDraft());
+  const ok = await w.ada.chooseOption(id, "a", Ada, { elapsed_ms: 9000 });
+  assert.equal(ok.ok, true);
+  assert.equal((await w.ada.getItem(id)).status, "approved");
+});
+
+test("EVID-01b agent-written text with no evidence cannot be approved, a person's plain choice can", async () => {
+  const w = await world();
+  const { id } = await sendRequest(w);
+  await w.ada.accept(id, Ada);
+  await w.ada.saveDraft(id, { text: "Book the hall.", evidence: [] });
+  assert.equal((await w.ada.chooseOption(id, "a", Ada)).reason, "locked");
+  await w.ada.editDraft(id, { text: "", evidence: [] }, Ada);
+  assert.equal((await w.ada.chooseOption(id, "a", Ada)).ok, true);
+});
+
+test("PRIV-03f / META-01c / CLAIM-01c a draft with warnings needs a written reason to go on, and the reason is logged", async () => {
+  const w = await world();
+  const { id } = await sendRequest(w);
+  await w.ada.accept(id, Ada);
+  await w.ada.saveDraft(id, goodDraft({ text: "Let me think. I have sent the deposit. Call 010-1234-5678." }));
+  const item = await w.ada.getItem(id);
+  const checks = w.ada._checks(item);
+  assert.ok(checks.inner.length > 0 && checks.claims.length > 0 && checks.privacy.length > 0);
+  assert.equal((await w.ada.chooseOption(id, "a", Ada)).reason, "warnings");
+  const sent = await w.ada.chooseOption(id, "a", Ada, { override_reason: "Ben asked for my number" });
+  assert.equal(sent.ok, true);
+  assert.ok((await w.ada.ledger()).some((e) => e.type === "override" && e.data.why === "Ben asked for my number"));
+});
+
+test("APPR-02 editing the draft after approval voids the approval, and the link goes away", async () => {
+  const w = await world();
+  const { id } = await sendRequest(w);
+  await w.ada.accept(id, Ada);
+  await w.ada.saveDraft(id, goodDraft());
+  await w.ada.chooseOption(id, "a", Ada);
+  assert.equal((await w.ada.getReplyLink(id)).link.startsWith("https://desk-b.example/#h="), true);
+  const edited = await w.ada.editDraft(id, { text: goodDraft().text + " Also bring chairs." }, Ada);
+  assert.equal(edited.ok, true);
+  const item = await w.ada.getItem(id);
+  assert.equal(item.status, "accepted");
+  assert.equal(item.approval, null);
+  await assert.rejects(() => w.ada.getReplyLink(id), GateError);
+  assert.ok((await w.ada.ledger()).some((e) => e.type === "approval_voided"));
+  const agentRedraft = await (async () => { await w.ada.chooseOption(id, "b", Ada); return w.ada.saveDraft(id, goodDraft({ text: "Different words that are still true to the quote." })); })();
+  assert.equal(agentRedraft.ok, true);
+  assert.equal((await w.ada.getItem(id)).approval, null);
+});
+
+test("LEDG-02a undo works until the link is copied; after that only a correction is possible", async () => {
+  const w = await world();
+  const { id } = await sendRequest(w);
+  await w.ada.accept(id, Ada);
+  await w.ada.saveDraft(id, goodDraft());
+  await w.ada.chooseOption(id, "a", Ada);
+  assert.equal((await w.ada.undoReply(id, Ada)).ok, true);
+  assert.equal((await w.ada.getItem(id)).status, "accepted");
+  await assert.rejects(() => w.ada.getReplyLink(id), GateError);
+  await w.ada.chooseOption(id, "a", Ada);
+  const released = await w.ada.releaseReply(id, Ada);
+  assert.equal(released.ok, true);
+  assert.equal((await w.ada.getItem(id)).status, "done");
+  assert.equal((await w.ada.undoReply(id, Ada)).reason, "already_released");
+  assert.equal((await w.ada.startCorrection(id, Ada)).ok, true);
+  const second = await w.ada.chooseOption(id, "b", Ada);
+  assert.equal(second.ok, true);
+  assert.ok((await w.ada.getItem(id)).reply_out.payload.supersedes);
+  const types = (await w.ada.ledger()).map((e) => e.type);
+  assert.ok(types.includes("undone") && types.includes("correction_started"));
+  assert.ok(types.filter((t) => t === "approved").length >= 3);
+});
+
+test("HAND-01b the reply comes back, is checked against the original request, and marks the item done", async () => {
+  const w = await world();
+  const { id } = await sendRequest(w);
+  await w.ada.accept(id, Ada);
+  await w.ada.saveDraft(id, goodDraft());
+  await w.ada.chooseOption(id, "a", Ada, { note: "Go with the hall." });
+  const { link } = await w.ada.releaseReply(id, Ada);
+  const back = await w.ben.openLink(link);
+  assert.equal(back.ok, true);
+  const item = await w.ben.getItem(id);
+  assert.equal(item.status, "done");
+  assert.equal(item.reply_in.payload.choice, "a");
+  assert.equal(item.reply_in.checks.evidence.okCount, 1);
+  assert.equal((await w.ben.openLink(link)).duplicate, true);
+});
+
+test("HAND-01c a declined reply marks the item declined with the reason", async () => {
+  const w = await world();
+  const { id } = await sendRequest(w);
+  await w.ada.decline(id, "I am away that week.", Ada);
+  const { link } = await w.ada.releaseReply(id, Ada);
+  await w.ben.openLink(link);
+  const item = await w.ben.getItem(id);
+  assert.equal(item.status, "declined");
+  assert.equal(item.reply_in.payload.reason, "I am away that week.");
+});
+
+test("EVID-02e a reply whose quote is not in the original request does not make the item done on the asking desk", async () => {
+  const w = await world();
+  const { id } = await sendRequest(w);
+  await w.ada.accept(id, Ada);
+  await w.ada.saveDraft(id, goodDraft());
+  await w.ada.chooseOption(id, "a", Ada);
+  const item = await w.ada.getItem(id);
+  item.reply_out.payload.evidence = [{ kind: "quote", source: "request", text: "The hall waives the deposit completely." }];
+  const { encodeHandoff } = await import("../../src/core/link.mjs");
+  const forged = await encodeHandoff(item.reply_out.payload);
+  const r = await w.ben.openLink(forged.hash);
+  assert.equal(r.ok, true);
+  assert.equal(r.flagged, true);
+  assert.equal((await w.ben.getItem(id)).status, "sent");
+});
+
+test("HAND-03 replies that do not belong are refused: wrong request version, wrong sender, unknown request", async () => {
+  const w = await world();
+  const { id } = await sendRequest(w);
+  await w.ada.decline(id, "Away that week.", Ada);
+  const item = await w.ada.getItem(id);
+  const { encodeHandoff } = await import("../../src/core/link.mjs");
+  const mk = async (patch) => (await encodeHandoff({ ...item.reply_out.payload, ...patch })).hash;
+  assert.equal((await w.ben.openLink(await mk({ request_fp: "0".repeat(64) }))).reason, "mismatch");
+  assert.equal((await w.ben.openLink(await mk({ from: { name: "Eve", desk_id: "desk_eve", desk: "https://eve.example" } }))).reason, "wrong_sender");
+  assert.equal((await w.ben.openLink(await mk({ reply_to: "r_unknown" }))).reason, "unknown_request");
+});
+
+test("ASK-02 'I can't decide yet' is logged as a failure, blocks the card until it is remade, and is remade with the missing part", async () => {
+  const w = await world();
+  const { id } = await sendRequest(w);
+  const r = await w.ada.cantDecide(id, "missing_info", Ada);
+  assert.equal(r.ok, true);
+  assert.equal((await w.ada.getItem(id)).view.version, 2);
+  assert.equal((await w.ada.chooseOption(id, "a", Ada)).reason, "view_pending");
+  assert.equal((await w.ada.updateView(id, { already_checked: [] })).ok, false);
+  assert.equal((await w.ada.cantDecide(id, "nonsense", Ada)).ok, false);
+  assert.equal((await w.ada.updateView(id, { already_checked: ["Quote read", "Capacity 40 confirmed"] })).ok, true);
+  const decided = await w.ada.chooseOption(id, "a", Ada, { elapsed_ms: 15000 });
+  assert.equal(decided.ok, true);
+  const m = await w.ada.metrics();
+  assert.deepEqual([m.decided, m.one_go, m.reasks], [1, 0, 1]);
+});
+
+test("ASK-03b one-go share counts only cards decided at their first showing", async () => {
+  const w = await world();
+  const ids = [];
+  for (const title of ["First question", "Second question", "Third question"]) ids.push((await sendRequest(w, { title })).id);
+  await w.ada.chooseOption(ids[0], "a", Ada, { elapsed_ms: 6000 });
+  await w.ada.chooseOption(ids[1], "b", Ada, { elapsed_ms: 10000 });
+  await w.ada.cantDecide(ids[2], "weak_reason", Ada);
+  await w.ada.updateView(ids[2], { reason_for_you: "It keeps your Friday free." });
+  await w.ada.chooseOption(ids[2], "a", Ada, { elapsed_ms: 30000 });
+  const m = await w.ada.metrics();
+  assert.deepEqual([m.decided, m.one_go, m.reasks, m.median_seconds], [3, 2, 1, 10]);
+});
+
+test("LEDG-01d the desk's log checks out after real work, and a changed line is found", async () => {
+  const w = await world();
+  const { id } = await sendRequest(w);
+  await w.ada.accept(id, Ada);
+  await w.ada.saveDraft(id, goodDraft());
+  await w.ada.chooseOption(id, "a", Ada);
+  assert.deepEqual(await w.ada.verifyLedger(), { ok: true });
+  assert.deepEqual(await w.ben.verifyLedger(), { ok: true });
+  const dump = await w.ada.store.dump();
+  const k = Object.keys(dump.ledger)[2];
+  dump.ledger[k].actor.name = "Mallory";
+  await w.ada.store.load(dump);
+  const broken = await w.ada.verifyLedger();
+  assert.equal(broken.ok, false);
+  assert.equal(broken.seq, 3);
+});
+
+test("KEY-01b a backup holds no key and restores the desk; a backup with a changed log is refused", async () => {
+  const w = await world();
+  const { id } = await sendRequest(w);
+  await w.ada.accept(id, Ada);
+  const backup = await w.ada.exportAll();
+  assert.ok(!JSON.stringify(backup).match(/\bsk-[A-Za-z0-9]|api[_-]?key|Bearer /i));
+  const fresh = (await world()).ada;
+  assert.equal((await fresh.importAll(backup, Ada)).ok, true);
+  assert.equal((await fresh.getItem(id)).status, "accepted");
+  const tampered = structuredClone(backup);
+  const k = Object.keys(tampered.data.ledger)[0];
+  tampered.data.ledger[k].type = "declined";
+  assert.equal((await fresh.importAll(tampered, Ada)).reason, "chain");
+  assert.equal((await fresh.importAll({ ...backup, owner: "desk_other" }, Ada)).reason, "format");
+});
+
+test("RVW-02b the desk's plan puts waiting cards into tonight's review and shows how long it takes", async () => {
+  const w = await world();
+  for (const title of ["One", "Two", "Three"]) await sendRequest(w, { title });
+  const plan = await w.ada.plan();
+  assert.equal(plan.tonight.length, 3);
+  assert.ok(plan.minutes > 0 && plan.minutes <= plan.budget);
+  assert.equal(plan.review_at, "2027-01-05T12:00:00.000Z");
+});
+
+// A long random walk: whatever the order of clicks and agent calls, the promises hold.
+test("APPR-05 random walk: no approval without a person, the log stays whole, no link without approval", async () => {
+  for (const seed of [1, 2, 3, 4, 5]) {
+    const w = await world({ seed });
+    const rnd = w.rng;
+    const ids = [];
+    const pick = (list) => list[Math.floor(rnd() * list.length)];
+    const actors = [Ada, agent("worker"), agent("verifier")];
+    for (let step = 0; step < 80; step++) {
+      const roll = rnd();
+      try {
+        if (roll < 0.1 || ids.length === 0) ids.push((await sendRequest(w, { title: `Request ${seed}-${step}` })).id);
+        else {
+          const id = pick(ids);
+          const actor = pick(actors);
+          const calls = [
+            () => w.ada.accept(id, actor), () => w.ada.saveDraft(id, rnd() < 0.5 ? goodDraft() : { text: "Plain claim", evidence: [] }, actor),
+            () => w.ada.chooseOption(id, pick(["a", "b", "zzz"]), actor, { override_reason: rnd() < 0.5 ? "because" : "" }),
+            () => w.ada.editDraft(id, { text: pick(["", "I have sent it.", goodDraft().text]) }, actor), () => w.ada.decline(id, pick(["", "away"]), actor),
+            () => w.ada.releaseReply(id, actor), () => w.ada.undoReply(id, actor), () => w.ada.cantDecide(id, pick(["missing_info", "x"]), actor),
+            () => w.ada.updateView(id, { already_checked: ["a"], reason_for_you: "b" }, actor), () => w.ada.startCorrection(id, actor), () => w.ada.getReplyLink(id),
+          ];
+          await pick(calls)();
+        }
+      } catch (error) {
+        assert.ok(error instanceof GateError, `unexpected ${error?.stack}`);
+      }
+      w.advance(1000);
+    }
+    for (const entry of await w.ada.ledger()) {
+      if (["approved", "declined", "link_released", "card_decided", "accepted"].includes(entry.type)) assert.equal(entry.actor.kind, "human", `${entry.type} by ${entry.actor.kind}`);
+    }
+    assert.deepEqual(await w.ada.verifyLedger(), { ok: true });
+    for (const item of await w.ada.listItems()) {
+      if (item.reply_out) assert.ok(item.approval, "a reply exists without an approval");
+      if (item.status === "done") assert.ok(item.reply_out?.released);
+      assert.ok(["new", "accepted", "approved", "done", "declined"].includes(item.status));
+      if (!item.approval) await assert.rejects(() => w.ada.getReplyLink(item.id), GateError);
+    }
+  }
+});
+
+test("TEXT-01c the original request never changes while a desk works on it", async () => {
+  const w = await world();
+  const { id, prepared } = await sendRequest(w);
+  await w.ada.accept(id, Ada);
+  await w.ada.saveDraft(id, goodDraft());
+  await w.ada.cantDecide(id, "unclear_situation", Ada);
+  await w.ada.updateView(id, { situation_plain: "Ben needs a venue by Friday." });
+  await w.ada.chooseOption(id, "a", Ada);
+  assert.deepEqual((await w.ada.getItem(id)).request, prepared.payload);
+  assert.deepEqual(goodRequest().card.options.length, 2);
+  assert.equal(ADA.id, "desk_ada");
+});
