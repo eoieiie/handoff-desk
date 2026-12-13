@@ -57,7 +57,7 @@ export function scripted(body) {
       if (!did("website_stage_request")) return call("website_stage_request", {});
       return say("The request waits for your approval on the page.");
     }
-    const m = /Prepare an answer to request (\S+?)\.?$/i.exec(user.trim());
+    const m = /\(request (\S+?)\)/i.exec(user);
     if (m) {
       if (!did("worker")) return call("worker", { request: m[1] });
       if (!did("verifier")) return call("verifier", { request: m[1] });

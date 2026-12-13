@@ -22,7 +22,7 @@ const allowPartner = async (page) => {
   step(`consent card: ${(await card.innerText()).replace(/\s+/g, " ").slice(0, 160)}`);
   await card.getByRole("button", { name: /allow/i }).first().click();
 };
-const shot = async (page, name) => { if (SHOTS) { await fs.mkdir(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); } };
+const shot = async (page, name) => { if (SHOTS) { await fs.mkdir(SHOTS, { recursive: true }); await page.evaluate(() => window.scrollTo(0, 0)); await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); } };
 
 test("two desks: a request goes out, is decided, and the answer comes back", async (t) => {
   const h = await startHarness({ dist: DIST, respond: scripted });
@@ -138,4 +138,18 @@ test("a received request: a quote that is not in the request blocks the choice u
   await ada.page.getByRole("button", { name: "Remove the draft" }).click();
   await ada.page.getByRole("button", { name: /^A · Harbor Hall/ }).click();
   await ada.page.getByRole("heading", { name: /Reply ready/ }).waitFor();
+});
+
+test("the page fits a phone, a tablet and a laptop without sideways scrolling", async (t) => {
+  const h = await startHarness({ dist: DIST, respond: scripted });
+  t.after(() => h.close());
+  for (const width of [360, 820, 1280]) {
+    const ada = await h.open("ada", { viewport: { width, height: 800 } });
+    await ada.page.getByRole("button", { name: "Try an example request" }).click();
+    await ada.page.getByRole("heading", { name: /Example: pick a venue/ }).waitFor();
+    const wide = await ada.page.evaluate(() => ({ page: document.documentElement.scrollWidth, window: window.innerWidth }));
+    assert.ok(wide.page <= wide.window, `${width}px: the page is ${wide.page}px wide`);
+    await shot(ada.page, `07-width-${width}`);
+    await ada.ctx.close();
+  }
 });

@@ -215,7 +215,7 @@ function incomingView(ctx, item) {
   const checked = extras.already_checked?.length ? h("p", { class: "muted" }, `Already looked at: ${extras.already_checked.join("; ")}`) : null;
   const options = h("div", { class: "options" }, card.options.map((o, i) => optionBlock(ctx, item, o, i, extras)));
   const late = h("p", { class: "late" }, h("b", {}, "If this is late: "), card.if_late);
-  const prepare = open && !item.draft ? h("div", { class: "buttons" }, btn("Get help preparing", { onClick: async () => { if (item.status === "new") await ctx.desk.accept(item.id, ctx.PERSON); ctx.say(`Prepare an answer to request ${item.id}.`); } })) : null;
+  const prepare = open && !item.draft ? h("div", { class: "buttons" }, btn("Get help preparing", { onClick: async () => { if (item.status === "new") await ctx.desk.accept(item.id, ctx.PERSON); ctx.say(`Prepare an answer to “${item.request.title}” (request ${item.id}).`); } })) : null;
   if (item.status === "approved") return h("section", { class: "panel card" }, head, situation, h("div", { class: "ready" }, h("h3", {}, `Reply ready: ${card.options.find((o) => o.id === item.approval.option)?.title ?? "your reply"}`),
     goesOut(item),
     h("p", { class: "muted" }, `Fingerprint ${item.reply_out.fp.slice(0, 8)}. It reaches ${r.from.name} only when you pass the link on.`),
@@ -268,7 +268,8 @@ function outgoingView(ctx, item) {
       item.reply_in.checks ? h("ul", { class: "quotes" }, item.reply_in.checks.evidence.items.map((e) => h("li", { class: e.ok ? "ok" : "bad" }, h("i", { "aria-hidden": "true" }, e.ok ? "✓" : "!"), h("q", {}, clip(e.text, 160)), h("span", { class: "muted" }, e.ok ? " found in your request" : " not found in your request")))) : null,
       item.reply_in.flagged ? h("p", { class: "notice notice-bad" }, "Some quotes are not in your request, so this is not marked as answered.") : null);
   }
-  return h("section", { class: "panel card" }, head, tail, requestBody(ctx, item));
+  // What goes out is read first, and the approval comes after it, at the bottom.
+  return h("section", { class: "panel card" }, head, ...(item.status === "staged" ? [requestBody(ctx, item), tail] : [tail, requestBody(ctx, item)]));
 }
 
 // ---- writing a request -----------------------------------------------------------------------------------
