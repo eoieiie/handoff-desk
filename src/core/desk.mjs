@@ -12,7 +12,7 @@ import { scan } from "./privacy.mjs";
 import { runChecks, sourcesFor } from "./checks.mjs";
 import { validateCard, describeGaps, TAGS, cardMetrics, learnedRules } from "./card.mjs";
 import { planReview, estimateMinutes, calibrationFactor, DEFAULT_REVIEW } from "./review.mjs";
-import { buildReply, LIMITS } from "./handoff.mjs";
+import { buildReply, checkReceivedRequest, LIMITS } from "./handoff.mjs";
 import { verifyEvidence } from "./evidence.mjs";
 
 export class GateError extends Error {
@@ -177,6 +177,9 @@ export class Desk {
     if (p.to.desk_id !== this.owner.id) return { ok: false, reason: "wrong_desk", message: `This request is for ${p.to.name}'s desk, not this one.` };
     const existing = await this.store.get("items", p.id);
     if (existing) return existing.req_fp === fp ? { ok: true, duplicate: true, item: existing } : { ok: false, reason: "id_conflict", message: "A different request with the same number is already here." };
+    // The same rules the intake applies, made again here: a link can come from anything (HAND-07).
+    const verdict = checkReceivedRequest(p);
+    if (!verdict.ok) return { ok: false, reason: verdict.reason, message: verdict.message, missing: verdict.missing, problems: verdict.problems, findings: verdict.findings };
     const all = [p.title, p.text, ...p.attachments.map((a) => a.text)].join("\n");
     const item = {
       id: p.id, dir: "in", status: "new", request: p, req_fp: fp, received_at: this.now().toISOString(),

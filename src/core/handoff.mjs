@@ -19,6 +19,23 @@ export function newId(prefix, rng = Math.random) {
 const str = (v) => (typeof v === "string" ? v.trim() : "");
 const isOrigin = (v) => /^https?:\/\/[^\s/]+$/.test(str(v));
 
+/** The sizes a request keeps to. The intake and the desk that receives the request read the same list. */
+function sizeProblems({ title, text, attachments }) {
+  const problems = [];
+  if (str(title).length > LIMITS.title) problems.push(`title is longer than ${LIMITS.title} characters`);
+  if (str(text).length > LIMITS.text) problems.push(`text is longer than ${LIMITS.text} characters`);
+  if (attachments.length > LIMITS.attachments) problems.push(`more than ${LIMITS.attachments} attachments`);
+  if (attachments.some((x) => !str(x?.name) || typeof x?.text !== "string" || x.text.length > LIMITS.attachmentText)) problems.push("an attachment has no name or is too long");
+  return problems;
+}
+
+/** Every part of a request that a person reads, as one text for the privacy check. */
+function readableParts({ title, text, card, attachments }) {
+  return [title, text, card?.situation, card?.if_late, card?.recommendation?.why, ...(card?.options ?? []).flatMap((o) => [o?.title, o?.changes]), ...attachments.map((x) => x?.text)]
+    .filter((part) => typeof part === "string")
+    .join("\n");
+}
+
 /** The sentence an intake agent says about when the owner will look at it. */
 export function reviewSentence(owner, review, when) {
   const r = { ...DEFAULT_REVIEW, ...review };
@@ -41,17 +58,12 @@ export async function prepareHandoff(args, intake, { now, rng = Math.random }) {
   const attachments = Array.isArray(a.attachments) ? a.attachments : [];
   const cardCheck = validateCard(a.card);
   for (const m of cardCheck.missing) missing.push(`card.${m}`);
-  const problems = [...cardCheck.problems];
-  if (str(a.title).length > LIMITS.title) problems.push(`title is longer than ${LIMITS.title} characters`);
-  if (str(a.text).length > LIMITS.text) problems.push(`text is longer than ${LIMITS.text} characters`);
-  if (attachments.length > LIMITS.attachments) problems.push(`more than ${LIMITS.attachments} attachments`);
-  if (attachments.some((x) => !str(x?.name) || typeof x?.text !== "string" || x.text.length > LIMITS.attachmentText)) problems.push("an attachment has no name or is too long");
+  const problems = [...cardCheck.problems, ...sizeProblems({ title: a.title, text: a.text, attachments })];
   if (missing.length || problems.length) {
     return { ok: false, reason: "incomplete", missing, problems, ask: describeGaps({ missing, problems }) + " Ask the sender for these, then call again with the whole request." };
   }
 
-  const everything = [a.title, a.text, a.card.situation, a.card.if_late, a.card.recommendation.why, ...a.card.options.flatMap((o) => [o.title, o.changes]), ...attachments.map((x) => x.text)].join("\n");
-  const found = scan(everything);
+  const found = scan(readableParts({ title: a.title, text: a.text, card: a.card, attachments }));
   if (found.length) {
     return { ok: false, reason: "private", findings: describeFindings(found).map(({ kind, label }) => ({ kind, label })), ask: "The request holds personal details. Remove them from the request and call again; do not repeat them in your answer." };
   }
@@ -95,6 +107,35 @@ export async function prepareHandoff(args, intake, { now, rng = Math.random }) {
       note: receivedSentence(intake.owner.name),
     },
   };
+}
+
+/**
+ * The intake's rules, made again on the desk where a request arrives (HAND-07). A link or a file can be made by
+ * anything, not only by an intake agent, so this desk holds it to the same full card, the same sizes and the same
+ * privacy rule before it saves a single line. A request that fails is not added, and the message names the gaps
+ * without repeating what was private.
+ * @param {object} p the request as it came in a link or a file
+ * @returns {{ok: true} | {ok: false, reason: "incomplete" | "private", message: string, missing?: string[], problems?: string[], findings?: object[]}}
+ */
+export function checkReceivedRequest(p) {
+  const asker = str(p?.from?.name) || "the sender";
+  const missing = [];
+  for (const [label, value] of [["title", p?.title], ["text", p?.text], ["from.name", p?.from?.name], ["from.desk_id", p?.from?.desk_id]]) if (!str(value)) missing.push(label);
+  if (!isOrigin(p?.from?.desk)) missing.push("from.desk");
+  if (!str(p?.fields?.done_when) && !str(p?.card?.done_when)) missing.push("done_when");
+  const attachments = Array.isArray(p?.attachments) ? p.attachments : [];
+  const cardCheck = validateCard(p?.card);
+  for (const m of cardCheck.missing) missing.push(`card.${m}`);
+  const problems = [...cardCheck.problems, ...sizeProblems({ title: p?.title, text: p?.text, attachments })];
+  if (missing.length || problems.length) {
+    return { ok: false, reason: "incomplete", missing, problems, message: `This request was not added. ${describeGaps({ missing, problems })} Ask ${asker} to send it again with the whole card.` };
+  }
+  const found = scan(readableParts({ title: p.title, text: p.text, card: p.card, attachments }));
+  if (found.length) {
+    const labels = [...new Set(found.map((f) => f.label))];
+    return { ok: false, reason: "private", findings: describeFindings(found).map(({ kind, label }) => ({ kind, label })), message: `This request was not added: it holds ${labels.join(", ")}. Ask ${asker} to take it out and send it again.` };
+  }
+  return { ok: true };
 }
 
 /** The reply that goes back with a person's choice. */

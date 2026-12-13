@@ -409,3 +409,42 @@ test("RVW-01d the hours a sender was told stay as built, while the owner may cha
   const again = await new Desk({ store: d.store, owner: ADA, review: published }).init();
   assert.deepEqual([again.settings.review.time, again.settings.review.minutes], ["21:00", 25]);
 });
+
+test("HAND-07 a link made outside the intake is held to the intake's card, size and privacy rules, and nothing is saved", async () => {
+  const { encodeHandoff } = await import("../../src/core/link.mjs");
+  const w = await world();
+  const prepared = await prepareHandoff(intakeArgs(), intakeFor(), { now: w.now(), rng: w.rng });
+  const base = prepared.payload;
+  const forge = async (change) => (await encodeHandoff({ ...structuredClone(base), ...change })).hash;
+  const card = (over) => ({ ...structuredClone(base.card), ...over });
+  const option = (i) => ({ id: `x${i}`, title: `Choice ${i}`, changes: `What choice ${i} changes.` });
+  const cases = [
+    ["a card with no if_late", { card: card({ if_late: "" }) }, /card\.if_late/],
+    ["a card with one choice", { card: card({ options: [base.card.options[0]] }) }, /card\.options/],
+    ["a card with five choices", { card: card({ options: [1, 2, 3, 4, 5].map(option), recommendation: { option: "x1", why: "It is the first." } }) }, /more than four choices/],
+    ["a card whose recommendation points nowhere", { card: card({ recommendation: { option: "zz", why: "No such choice." } }) }, /does not exist/],
+    ["a title past the limit", { title: "T".repeat(141) }, /title is longer than 140/],
+    ["six attachments", { attachments: Array.from({ length: 6 }, (_, i) => ({ name: `a${i}.txt`, mime: "text/plain", text: "x" })) }, /more than 5 attachments/],
+    ["an attachment with no name", { attachments: [{ name: "", mime: "text/plain", text: "x" }] }, /attachment has no name/],
+    ["no done_when", { fields: { ...base.fields, done_when: "" } }, /done_when/],
+    ["no sender name", { from: { ...base.from, name: "" } }, /from\.name/],
+  ];
+  for (const [name, change, pattern] of cases) {
+    const r = await w.ada.openLink(await forge(change));
+    assert.equal(r.ok, false, name);
+    assert.equal(r.reason, "incomplete", name);
+    assert.match(r.message, pattern, name);
+    assert.match(r.message, /not added/, name);
+  }
+  // Personal details are refused the way the intake refuses them, and the message never repeats them.
+  const email = await w.ada.openLink(await forge({ text: `${base.text} Write to ben.k@example.com.` }));
+  assert.equal(email.reason, "private");
+  assert.match(email.message, /an email address/);
+  assert.ok(!JSON.stringify(email).includes("example.com") && !JSON.stringify(email).includes("ben.k"));
+  assert.equal((await w.ada.openLink(await forge({ card: card({ situation: "Pay with card 4242 4242 4242 4242." }) }))).reason, "private");
+  assert.equal((await w.ada.openLink(await forge({ attachments: [{ name: "n.txt", mime: "text/plain", text: "call +1 415 555 0132" }] }))).reason, "private");
+  assert.equal((await w.ada.listItems()).length, 0);
+  assert.equal((await w.ada.ledger()).length, 0);
+  // The whole request, as the intake made it, still opens.
+  assert.equal((await w.ada.openLink(prepared.link)).ok, true);
+});
