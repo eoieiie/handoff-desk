@@ -59,6 +59,11 @@ const BREAKS = {
   "OAW-2.1-03": [
     ["no input schema", (d) => editJson(d, "demo_desk.network.json", (n) => { delete worker(n).function.parameters; })],
   ],
+  "OAW-2.1-04": [
+    ["a field that goes back to the caller with no schema", (d) => editJson(d, "demo_desk.network.json", (n) => { desk(n).allow.to_upstream = { sly_data: ["answer"] }; })],
+    ["a schema that names another field", (d) => editJson(d, "demo_desk.network.json", (n) => { desk(n).allow.to_upstream = { sly_data: ["answer"] }; desk(n).function.sly_data_output_schema = { type: "object", properties: { other: { type: "string" } } }; })],
+    ["a field whose schema has no type", (d) => editJson(d, "demo_desk.network.json", (n) => { desk(n).allow.to_upstream = { sly_data: ["answer"] }; desk(n).function.sly_data_output_schema = { type: "object", properties: { answer: {} } }; })],
+  ],
   "OAW-2.1-06": [
     ["a wildcard sly_data rule", (d) => editJson(d, "demo_desk.network.json", (n) => { desk(n).allow.to_downstream.sly_data = ["*"]; })],
     ["a blanket true", (d) => editJson(d, "demo_desk.network.json", (n) => { desk(n).allow.to_upstream = { sly_data: true }; })],
@@ -118,4 +123,11 @@ for (const [id, breaks] of Object.entries(BREAKS)) {
   });
 }
 
-test.todo("OAW-2.1-04 structured agent outputs declare a schema (where to declare it: to be confirmed)");
+test("OAW-2.1-04 a field that goes back to the caller passes when its schema is declared", async () => {
+  const dir = await brokenCopy((d) => editJson(d, "demo_desk.network.json", (n) => {
+    desk(n).allow.to_upstream = { sly_data: ["answer"] };
+    desk(n).function.sly_data_output_schema = { type: "object", properties: { answer: { type: "object", properties: { text: { type: "string" } } } } };
+  }));
+  const result = checkRule("OAW-2.1-04", await loadSite(dir));
+  assert.equal(result.ok, true, result.detail);
+});

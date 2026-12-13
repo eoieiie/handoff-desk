@@ -30,10 +30,24 @@ const request = (what) => ({
   required: ["request"],
 });
 const j = (v) => JSON.stringify(v);
-const tool = (name, description, what, instructions, extra = "") => `
+
+/** The structured output of the intake (OAW-2.1-04): the one sly_data field that goes back to the caller's page. */
+const handoffOutput = {
+  type: "object",
+  properties: {
+    handoff: {
+      type: "object",
+      description: "The prepared request and its SHA-256 fingerprint. Nothing in it has been sent.",
+      properties: { payload: { type: "object" }, hash: { type: "string" } },
+      required: ["payload", "hash"],
+    },
+  },
+};
+
+const tool = (name, description, what, instructions, extra = "", output = null) => `
     {
       "name": ${j(name)},
-      "function": { "description": ${j(description)}, "parameters": ${j(request(what))} },
+      "function": { "description": ${j(description)}, "parameters": ${j(request(what))}${output ? `, "sly_data_output_schema": ${j(output)}` : ""} },
       "instructions": """
 ${instructions.trim()}
 """,${extra}
@@ -154,6 +168,7 @@ How to work:
     `
       "allow": { "to_upstream": { "sly_data": ["handoff"] } },
       "tools": ["website_prepare_handoff", "website_intake_rules"]`,
+    handoffOutput,
   )}
   ]
 }

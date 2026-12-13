@@ -2,13 +2,14 @@
 
 **Agents ask once. People decide once. Nothing leaves without a click.**
 
-Each person has a desk: a static open agentic website with an assistant beside it. Requests from other people and their agents arrive in one shape, a decision card. The person decides in one pass, and the desk hands out a reply only after that decision, as a link or file that carries a fingerprint of the whole text and that the person passes on.
+When someone else's AI assistant sends you a request, you usually have to ask again before you can decide. Handoff Desk gives each person a desk, a static open agentic website with an assistant beside it, where every request arrives as one decision card: the situation, the choices and what each changes, the reason for the recommendation, and the deadline. If a quote in the draft reply is not in the request, the decision stops. The desk hands out a reply only after the person's own decision, as a link or file that carries a fingerprint of the whole text and that the person passes on.
 
 - **One card.** The situation in a sentence, two to four choices and what each changes, a recommendation with its reason, a deadline, and what stops if it is late.
 - **Two desks, two origins.** Ada's desk and Ben's desk are built from one source and each publishes `agent-manifest.json` with two networks: `<owner>_desk` (assistant, worker, verifier) and `ask_<owner>` (the public intake other sites call).
+- **Other sites can call the intake.** A site on the unmodified reference runtime calls `ask_ada`: it reads Ada's public files from its own origin, asks its visitor for consent, runs the intake in its own page and gets Ada's answer from her bridge. `tests/e2e/outside_caller.e2e.mjs` runs that with one of the reference repository's example sites, and the reference `check_partner.mjs` passes for both desks.
 - **Code at the gate.** Fingerprints, card shape, quotes found in the source text, personal details, assistants talking to themselves, claims that work is finished, and the approval itself are plain code. No model decides what may leave.
 - **The door runs the same rules.** The desk that receives a request applies the intake's card, size and personal-details rules again before it saves a line (`checkReceivedRequest`, rules HAND-07 and PRIV-03g), and the personal-details check reads every part that travels, names and file types included, so a link made by hand gets no shortcut.
-- **The reply is read before the choice.** The draft reply and its quotes sit above the choice buttons, and the buttons say what they do ("Choose A · Harbor Hall"). When a quote is not in the request, the card shows the quote and the closest line of the request side by side, the buttons wait, and one tap puts the request's own line in its place, drops the quote, or opens the text for editing.
+- **The reply is read before the choice.** The draft reply and its quotes sit above the choice buttons, and the buttons say what they do ("Choose A · Harbor Hall"). When a quote is not in the request, the card shows the quote and the closest line of the request side by side, the buttons wait, and one tap puts the request's own line in its place. Dropping the quote, editing the text or removing the draft wait under "Other ways forward".
 
 ## Try it in five minutes
 

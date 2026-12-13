@@ -255,6 +255,29 @@ export const RULES = {
       return problems.length ? fail(problems.join("; ")) : ok();
     },
   },
+  "OAW-2.1-04": {
+    // The spec says structured outputs SHOULD declare schemas. The place for it in a network is the agent's
+    // function, as sly_data_output_schema (the HOCON reference, section sly_data_output_schema): one entry per
+    // sly_data field the agent lets out to its caller (allow.to_upstream.sly_data).
+    title: "structured outputs that leave an agent declare a schema",
+    check(site) {
+      const problems = [];
+      for (const network of site.networks) {
+        for (const agent of agentsOf(network, site)) {
+          const keys = agent?.allow?.to_upstream?.sly_data;
+          if (!Array.isArray(keys)) continue; // OAW-2.1-06 refuses anything but a list of names
+          const declared = agent?.function?.sly_data_output_schema?.properties;
+          for (const key of keys) {
+            const entry = declared && typeof declared === "object" ? declared[key] : null;
+            if (!entry || typeof entry !== "object" || typeof entry.type !== "string") {
+              problems.push(`${agent.name}: sly_data "${key}" goes back to the caller without function.sly_data_output_schema.properties.${key}.type`);
+            }
+          }
+        }
+      }
+      return problems.length ? fail(problems.join("; ")) : ok();
+    },
+  },
   "OAW-2.1-06": {
     title: "only named sly_data fields cross a site boundary",
     check(site) {
