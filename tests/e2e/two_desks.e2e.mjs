@@ -8,6 +8,10 @@ import path from "node:path";
 import { startHarness, until, KEY, ROOT } from "./harness.mjs";
 import { scripted, mode, EXAMPLE_QUOTES } from "./script.mjs";
 
+/** The label of the step a request is on, without its icon. */
+const nowStep = async (page) => (await page.locator(".flow li.now").first().textContent()).replace(/^[✓●○]\s*/, "").trim();
+
+
 const DIST = path.resolve(process.env.DESK_DIST ?? path.join(ROOT, "dist"));
 const SHOTS = process.env.E2E_SHOTS ? path.resolve(process.env.E2E_SHOTS) : null;
 const step = (msg) => console.log(`  - ${msg}`);
@@ -62,6 +66,9 @@ test("two desks: a request goes out, is decided, and the answer comes back", asy
     await until(async () => /Approved\. The link has not been copied for Ben yet\./.test(await ada.page.locator("#ns-msgs").innerText()), { what: "the chat line after approval" });
     assert.ok(!/waits for your approval/.test(await ada.page.locator("#ns-msgs").innerText()), "the chat still says the request waits for approval");
     assert.match(await ada.page.locator("#stage").innerText(), /Approved, link not copied yet/);
+    // One line says where it stands: prepared and approved are done, the link is the next step.
+    assert.equal(await nowStep(ada.page), "Link copied");
+    assert.equal(await ada.page.locator(".flow li.done").count(), 2);
     await ada.page.getByRole("button", { name: "Copy link" }).click();
     await until(async () => /Link copied for Ben\. Waiting for the answer; arrival is not confirmed\./.test(await ada.page.locator("#ns-msgs").innerText()), { what: "the chat line after the link was passed on" });
     // A copied link is not called delivered: the card, the label and the tab say what is known.
@@ -70,6 +77,8 @@ test("two desks: a request goes out, is decided, and the answer comes back", asy
     assert.match(copied, /Link copied\. Waiting for Ben's answer/);
     assert.match(copied, /cannot see whether Ben got it/);
     assert.ok(!/\bSent\b/.test(copied), "a copied link is called sent");
+    assert.equal(await nowStep(ada.page), "Arrived");
+    assert.equal(await ada.page.locator(".flow li.done").count(), 3);
     assert.equal(await ada.page.getByRole("tab", { name: /^Outgoing/ }).count(), 1);
     assert.equal(await ada.page.getByRole("tab", { name: /^Sent/ }).count(), 0);
   });
@@ -101,6 +110,7 @@ test("two desks: a request goes out, is decided, and the answer comes back", asy
     await ada.page.goto(reply);
     await ada.page.waitForSelector("html[data-ready='true']");
     await ada.page.getByText(/chose Harbor Hall/).first().waitFor();
+    assert.equal(await ada.page.locator(".flow li.done").count(), 4, "every step is done once the answer is here");
     // The chat no longer talks about a queue the request has left. It says the answer arrived, like the card does.
     await until(async () => /Ben's answer has arrived\./.test(await ada.page.locator("#ns-msgs").innerText()), { what: "the chat line after the answer" });
     const talk = await ada.page.locator("#ns-msgs").innerText();
@@ -142,9 +152,9 @@ test("a received request: the assistant drafts with real quotes, and the person 
   const before = await ada.page.evaluate(() => ({ first: document.querySelector(".draft-fold").compareDocumentPosition(document.querySelector(".decide-bar")) & Node.DOCUMENT_POSITION_FOLLOWING, draft: document.querySelector(".draft-fold").innerText }));
   assert.ok(before.first, "the draft comes before the choice buttons");
   assert.match(before.draft, /Draft reply to Ben/);
-  assert.match(before.draft, /Deposit of 400 due on booking, refundable until 14 February\./);
+  assert.match(before.draft, /Deposit of 400 EUR due on booking, refundable until 14 February\./);
   assert.match(before.draft, /hall-quote\.txt/);
-  assert.match(before.draft, /Nothing leaves until you copy its link\./);
+  assert.match(await ada.page.locator(".decide-bar .bar-caption").innerText(), /Nothing leaves until you copy its link\./);
   await shot(ada.page, "05-draft");
   await ada.page.getByRole("button", { name: /^Choose A · Harbor Hall/ }).click();
   await ada.page.getByRole("heading", { name: /Reply ready/ }).waitFor();
@@ -166,8 +176,8 @@ test("a received request: a quote that is not in the request blocks the choice u
   assert.match(await ada.page.locator(".decide-bar .stop").innerText(), /quote in the draft is not in the request/i);
   // The problem quote and the line of the material that says the most like it are side by side, above the options.
   const pair = ada.page.locator(".decide-bar .mismatch").first();
-  assert.match(await pair.locator(".side.bad").innerText(), /Deposit of 900 due on booking, refundable until 2 February\./);
-  assert.match(await pair.locator(".side").nth(1).innerText(), /hall-quote\.txt says[\s\S]*Deposit of 400 due on booking, refundable until 14 February\./);
+  assert.match(await pair.locator(".side.bad").innerText(), /Deposit of 900 EUR due on booking, refundable until 2 February\./);
+  assert.match(await pair.locator(".side").nth(1).innerText(), /hall-quote\.txt says[\s\S]*Deposit of 400 EUR due on booking, refundable until 14 February\./);
   const boxes = await ada.page.evaluate(() => ({ stop: document.querySelector(".decide-bar").getBoundingClientRect().top, options: document.querySelector(".options").getBoundingClientRect().top, position: getComputedStyle(document.querySelector(".decide-bar")).position }));
   assert.ok(boxes.stop < boxes.options, "the stop comes before the options");
   assert.equal(boxes.position, "static", "a paused bar stays in the page and covers nothing");
@@ -183,9 +193,12 @@ test("a received request: a quote that is not in the request blocks the choice u
   assert.equal(refused.reason, "locked");
   assert.equal(await ada.page.evaluate(async () => (await window.__desk.desk.listItems()).find((i) => i.dir === "in").status), "accepted");
   await shot(ada.page, "06-blocked");
+  assert.equal(await ada.page.getByRole("button", { name: "Remove the draft and decide without it" }).isVisible(), false, "the other ways are folded");
+  await ada.page.getByText("Other ways forward").click();
   await ada.page.getByRole("button", { name: "Remove the draft and decide without it" }).click();
   await ada.page.getByRole("button", { name: /^Choose A · Harbor Hall/ }).click();
   await ada.page.getByRole("heading", { name: /Reply ready/ }).waitFor();
+  assert.equal(await nowStep(ada.page), "Link copied");
 });
 
 test("a received request: a stopped quote is mended in place with the request's own line, and then the choice opens", async (t) => {
@@ -196,13 +209,15 @@ test("a received request: a stopped quote is mended in place with the request's 
   await ada.page.getByText(/Draft reply to Ben/).waitFor({ timeout: 40000 });
   await ada.page.getByText("Choosing is paused.").waitFor();
   assert.equal(await ada.page.getByRole("button", { name: /^Choose A · Harbor Hall/ }).isDisabled(), true);
-  // Three ways forward are next to the problem: the request's line, drop the quote, edit the text.
-  for (const name of ["Use hall-quote.txt's line", "Drop this quote", "Edit the draft text", "Remove the draft and decide without it"]) assert.equal(await ada.page.getByRole("button", { name }).count(), 1, name);
+  // One way forward is in front, the one that keeps the quote true. The others are folded under "Other ways forward".
+  assert.equal(await ada.page.getByRole("button", { name: "Use hall-quote.txt's line" }).isVisible(), true);
+  assert.equal(await ada.page.locator("details.other").evaluate((d) => d.open), false, "the other ways start folded");
+  assert.deepEqual(await ada.page.locator("details.other button").allTextContents(), ["Drop this quote", "Edit the draft text", "Remove the draft and decide without it"]);
   await ada.page.getByRole("button", { name: "Use hall-quote.txt's line" }).click();
   await ada.page.getByText("Choosing is paused.").waitFor({ state: "detached" });
   assert.equal(await ada.page.getByRole("button", { name: /^Choose A · Harbor Hall/ }).isDisabled(), false);
   const now = await ada.page.evaluate(async () => { const i = (await window.__desk.desk.listItems()).find((x) => x.dir === "in"); return { status: i.status, quotes: i.draft.evidence.map((e) => e.text), by: i.draft.by, version: i.draft.version }; });
-  assert.deepEqual(now.quotes, ["Deposit of 400 due on booking, refundable until 14 February."]);
+  assert.deepEqual(now.quotes, ["Deposit of 400 EUR due on booking, refundable until 14 February."]);
   assert.equal(now.by, "human");
   assert.equal(now.status, "accepted");
   assert.deepEqual(await ada.page.evaluate(() => window.__desk.desk.verifyLedger()), { ok: true });
@@ -210,7 +225,7 @@ test("a received request: a stopped quote is mended in place with the request's 
   await ada.page.getByRole("heading", { name: /Reply ready/ }).waitFor();
   const reply = await ada.page.evaluate(async () => (await window.__desk.desk.listItems()).find((i) => i.dir === "in").reply_out.payload);
   assert.equal(reply.choice, "a");
-  assert.deepEqual(reply.evidence.map((e) => e.text), ["Deposit of 400 due on booking, refundable until 14 February."]);
+  assert.deepEqual(reply.evidence.map((e) => e.text), ["Deposit of 400 EUR due on booking, refundable until 14 February."]);
 });
 
 test("the page fits a phone, a tablet and a laptop without sideways scrolling", async (t) => {
@@ -234,7 +249,8 @@ test("the page fits a phone, a tablet and a laptop without sideways scrolling", 
         const top = (sel, i = 0) => document.querySelectorAll(sel)[i].getBoundingClientRect();
         return { bar: top(".decide-bar"), why: top(".option.rec .option-why"), second: top(".option", 1), title: top(".option .option-title", 1) };
       });
-      assert.ok(at.bar.height <= 70, `${width}x${height}: the bar is ${Math.round(at.bar.height)}px tall`);
+      assert.ok(at.bar.height <= 84, `${width}x${height}: the bar is ${Math.round(at.bar.height)}px tall`);
+      assert.match(await ada.page.locator(".decide-bar .bar-caption").innerText(), /Prepares your reply\. Nothing is sent yet\./, `${width}x${height}: the bar does not say what a click does`);
       assert.ok(at.why.bottom <= at.bar.top, `${width}x${height}: the bar covers the recommendation's reason`);
       assert.ok(at.second.bottom <= at.bar.top, `${width}x${height}: the bar covers the second choice (it ends ${Math.round(at.second.bottom)}px, the bar starts ${Math.round(at.bar.top)}px)`);
     }

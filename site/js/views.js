@@ -17,11 +17,23 @@ const STATUS = {
 export const statusOf = (item, locked) => {
   if (item.dir === "in" && item.status === "accepted" && item.draft) return locked ? ["Draft needs a fix", "bad"] : ["Draft ready to read", "ready"];
   // What the person did is what is said: a copied link and a saved file are not a delivery.
+  if (item.dir === "out" && item.status === "sent" && item.reply_in?.flagged) return ["Reply arrived, not marked answered", "bad"];
   if (item.dir === "out" && item.status === "sent" && item.release?.how === "file") return ["File saved, delivery unconfirmed", "work"];
   if (item.dir === "in" && item.status === "done" && item.reply_out?.how === "file") return ["Reply file saved", "done"];
   return STATUS[item.dir === "in" ? "in" : "out"][item.status] ?? [item.status, "work"];
 };
 const LETTER = (i) => String.fromCharCode(65 + i);
+
+/**
+ * Where a request stands, in one line, so a click is never taken for a send. Steps before the current one are
+ * done, the current one is marked, and a step this desk cannot see is never marked done.
+ */
+function flow(labels, at, hints = {}) {
+  return h("ol", { class: "flow", "aria-label": "Where this stands" }, labels.map((label, i) =>
+    h("li", { class: i < at ? "done" : i === at ? "now" : "todo", title: hints[i] ?? null, "aria-current": i === at ? "step" : null }, h("i", { "aria-hidden": "true" }, i < at ? "✓" : i === at ? "●" : "○"), label)));
+}
+const outFlow = (at) => flow(["Prepared", "Approved", "Link copied", "Arrived"], at);
+const inFlow = (item, at) => flow([item.reply_out?.payload?.status === "declined" ? "Decline" : "Choose", "Approved", "Link copied", "Arrives"], at, { 3: "This desk cannot see when it arrives." });
 const chip = (item, locked) => { const [label, tone] = statusOf(item, locked); return h("span", { class: `chip chip-${tone}` }, h("i", { class: "dot", "aria-hidden": "true" }), label); };
 const peerOf = (ctx, item) => (item.dir === "in" ? item.request.from.name : item.request.to.name);
 const btn = (label, props = {}) => h("button", { type: "button", ...props }, label);
@@ -144,7 +156,7 @@ function draftBlock(ctx, item, checks) {
   if (!d) return null;
   return h("details", { class: "fold draft-fold", open: true },
     h("summary", {}, `Draft reply to ${item.request.from.name}`),
-    h("p", { class: "muted" }, checks.locked ? "Choosing is paused until its quotes match the request." : "This goes back with your choice. Nothing leaves until you copy its link."),
+    h("p", { class: "muted" }, checks.locked ? "Choosing is paused until its quotes match the request." : "This goes back with your choice."),
     h("p", { class: "draft-text" }, d.text || "(no text)"),
     d.review_hint ? h("p", { class: "muted" }, `Look at first: ${d.review_hint}`) : null,
     h("ul", { class: "quotes" }, checks.evidence.items.map((e) => h("li", { class: e.ok ? "ok" : "bad" }, h("i", { "aria-hidden": "true" }, e.ok ? "✓" : "!"),
@@ -197,9 +209,9 @@ function mismatch(e, fix) {
     : [h("small", {}, "The request says"), h("span", { class: "muted" }, e.reason === "not_in_source" ? "Nothing close to this in the request or its attachments." : (evidenceReasonText[e.reason] ?? "Nothing to compare."))];
   return h("div", { class: "mismatch-item" },
     h("div", { class: "mismatch" }, h("div", { class: "side bad" }, h("small", {}, "The draft quotes"), h("q", {}, clip(e.text, 200))), h("div", { class: "side" }, right)),
+    // The way forward in front is the one that keeps the quote true: the request's own line. With no close line, dropping the quote is the only way.
     fix ? h("div", { class: "buttons fix" },
-      e.closest ? btn(`Use ${e.closest.source === "request" ? "the request's" : `${sourceName(e.closest.source)}'s`} line`, { onClick: fix.use }) : null,
-      btn("Drop this quote", { onClick: fix.drop })) : null);
+      e.closest ? btn(`Use ${e.closest.source === "request" ? "the request's" : `${sourceName(e.closest.source)}'s`} line`, { class: "primary", onClick: fix.use }) : btn("Drop this quote", { class: "primary", onClick: fix.drop })) : null);
 }
 
 /**
@@ -235,16 +247,20 @@ function decideBar(ctx, item, checks) {
       drop: () => changeQuotes((list) => list.filter((_, k) => k !== at), "The quote is dropped from the draft."),
     };
   };
+  const dropStopped = editable && stopped.some((e) => e.closest)
+    ? btn(stopped.length === 1 ? "Drop this quote" : `Drop the ${stopped.length} stopped quotes`, { class: "link", onClick: () => changeQuotes((list) => list.filter((_, k) => checks.evidence.items[k]?.ok), "The stopped quotes are dropped from the draft.") }) : null;
+  const others = [dropStopped, editText, remove].filter(Boolean);
   const stop = locked
     ? h("div", { class: "stop", role: "status" },
       h("p", {}, h("b", {}, "Choosing is paused. "), checks.evidence.items.length === 0 ? "The draft has no evidence yet. " : `${bad === 1 ? "A quote" : `${bad} quotes`} in the draft ${bad === 1 ? "is" : "are"} not in the request. `),
       stopped.length ? h("div", { class: "mismatches" }, stopped.slice(0, 3).map((e) => mismatch(e, fixFor(e)))) : null,
-      h("div", { class: "buttons" }, editText, remove))
+      others.length ? h("details", { class: "fold small other" }, h("summary", {}, "Other ways forward"), h("div", { class: "buttons" }, others)) : null)
     : pending ? h("p", { class: "stop", role: "status" }, h("b", {}, "Choosing is paused. "), "The card is being remade. The assistant adds the missing part, or add it yourself below.") : null;
   return [
-    pending || locked || item.draft ? null : h("p", { class: "muted bar-note" }, `Choosing prepares your reply to ${item.request.from.name}. Nothing leaves until you copy its link.`),
     pending || locked ? null : h("details", { class: "fold small note-fold" }, h("summary", {}, "Add a note"), note),
-    h("section", { class: `decide-bar${pending || locked ? " is-paused" : ""}`, "aria-label": "Decide" }, stop, override, warn,
+    h("section", { class: `decide-bar${pending || locked ? " is-paused" : ""}`, "aria-label": "Decide" }, stop,
+      pending || locked ? null : h("p", { class: "bar-caption" }, h("span", { class: "wide-only" }, `Choosing prepares your reply to ${item.request.from.name}. Nothing leaves until you copy its link.`), h("span", { class: "narrow-only" }, "Prepares your reply. Nothing is sent yet.")),
+      override, warn,
       h("div", { class: "choices" }, item.request.card.options.map((o, i) => btn(`Choose ${LETTER(i)} · ${o.title}`, { class: "choice", disabled: pending || locked, onClick: choose(o) })))),
   ];
 }
@@ -293,7 +309,7 @@ function incomingView(ctx, item) {
   const options = h("div", { class: "options" }, card.options.map((o, i) => optionBlock(ctx, item, o, i, { ...extras, chosen: decidedWith, chosenLabel: "Your choice" })));
   const late = h("p", { class: "late" }, h("b", {}, "If this is late: "), card.if_late);
   const prepare = open && !item.draft ? btn("Get help preparing", { onClick: async () => { if (item.status === "new") await ctx.desk.accept(item.id, ctx.PERSON); ctx.say(`Prepare an answer to “${item.request.title}” (request ${item.id}).`); } }) : null;
-  if (item.status === "approved") return h("section", { class: "panel card" }, head, situation, h("div", { class: "ready" }, h("h3", {}, `Reply ready: ${card.options.find((o) => o.id === item.approval.option)?.title ?? "your reply"}`),
+  if (item.status === "approved") return h("section", { class: "panel card" }, head, situation, h("div", { class: "ready" }, inFlow(item, 2), h("h3", {}, `Reply ready: ${card.options.find((o) => o.id === item.approval.option)?.title ?? "your reply"}`),
     goesOut(item),
     h("p", { class: "muted" }, `Fingerprint ${item.reply_out.fp.slice(0, 8)}. It reaches ${r.from.name} only when you pass the link on.`),
     linkRow(ctx, "Reply link", () => ctx.desk.getReplyLink(item.id), false, (l, how) => ctx.desk.releaseReply(item.id, ctx.PERSON, how).then((x) => (x.ok ? x : (toast(x.message), false)))),
@@ -301,7 +317,7 @@ function incomingView(ctx, item) {
   if (["done", "declined"].includes(item.status)) {
     const out = item.reply_out?.payload;
     return h("section", { class: "panel card" }, head, situation,
-      h("div", { class: "ready" }, h("h3", {}, item.status === "declined" ? "You declined" : `You chose ${card.options.find((o) => o.id === out?.choice)?.title ?? ""}`),
+      h("div", { class: "ready" }, inFlow(item, 3), h("h3", {}, item.status === "declined" ? "You declined" : `You chose ${card.options.find((o) => o.id === out?.choice)?.title ?? ""}`),
         goesOut(item),
         linkRow(ctx, "Reply link", () => ctx.desk.getReplyLink(item.id), true, (l, how) => ctx.desk.releaseReply(item.id, ctx.PERSON, how)),
         h("div", { class: "buttons" }, btn("Send a correction", { onClick: () => ctx.act(() => ctx.desk.startCorrection(item.id, ctx.PERSON), "The first reply stays in the log. Decide again.") }))),
@@ -335,20 +351,22 @@ function outgoingView(ctx, item) {
   let tail = null;
   if (item.status === "staged") {
     const why = h("input", { type: "text", maxlength: "200", placeholder: "Why send it anyway?", "aria-label": "Why send it anyway" });
-    tail = h("div", { class: "ready" }, h("h3", {}, "Read it, then approve"),
+    tail = h("div", { class: "ready" }, outFlow(1), h("h3", {}, "Read it, then approve"),
       h("p", { class: "muted" }, `This is exactly what ${r.to.name} will receive. Approving lets you copy a link, and you pass it on yourself.`),
       item.privacy.length ? h("p", { class: "notice notice-bad" }, `It holds ${item.privacy.map((f) => f.label).join(", ")}. Take it out, or say why it should go.`, why) : null,
       h("div", { class: "buttons" }, btn("Approve", { class: "primary", onClick: async () => { const x = await ctx.desk.approveOutgoing(item.id, ctx.PERSON, { override_reason: why.value }); if (!x.ok) return toast(x.message); toast("Approved. Copy the link when you are ready."); ctx.refresh(); } }), btn("Discard", { onClick: () => ctx.act(() => ctx.desk.discardOutgoing(item.id, ctx.PERSON), "Discarded.") })));
-  } else if (["approved", "sent"].includes(item.status)) {
-    tail = h("div", { class: "ready" }, h("h3", {}, item.status === "approved" ? "Approved. The link is not copied yet" : `${item.release?.how === "file" ? "File saved" : "Link copied"}. Waiting for ${r.to.name}'s answer`),
+  } else if (!reply && ["approved", "sent"].includes(item.status)) {
+    tail = h("div", { class: "ready" }, outFlow(item.status === "approved" ? 2 : 3), h("h3", {}, item.status === "approved" ? "Approved. The link is not copied yet" : `${item.release?.how === "file" ? "File saved" : "Link copied"}. Waiting for ${r.to.name}'s answer`),
       linkRow(ctx, "Request link", () => ctx.desk.getOutgoingLink(item.id), item.status === "sent", (l, how) => ctx.desk.releaseOutgoing(item.id, ctx.PERSON, how)),
       item.status === "approved" ? h("div", { class: "buttons" }, btn("Undo approval", { onClick: () => ctx.act(() => ctx.desk.undoOutgoing(item.id, ctx.PERSON), "Undone. Nothing left this desk.") })) : h("p", { class: "muted" }, `This desk cannot see whether ${r.to.name} got it; passing it on is yours. When ${r.to.name} answers, open the reply link here.`));
   } else if (reply) {
     const out = reply.status === "done" ? r.card.options.find((o) => o.id === reply.choice) : null;
-    tail = h("div", { class: "ready" }, h("h3", {}, reply.status === "done" ? `${r.to.name} chose ${out?.title ?? reply.choice}` : `${r.to.name} declined`),
+    tail = h("div", { class: "ready" }, outFlow(item.reply_in.flagged ? 3 : 4), h("h3", {}, reply.status === "done" ? `${r.to.name} chose ${out?.title ?? reply.choice}` : `${r.to.name} declined`),
       reply.note ? h("p", {}, reply.note) : null, reply.reason ? h("p", {}, reply.reason) : null, reply.result ? h("p", { class: "draft-text" }, reply.result) : null,
       item.reply_in.checks ? h("ul", { class: "quotes" }, item.reply_in.checks.evidence.items.map((e) => h("li", { class: e.ok ? "ok" : "bad" }, h("i", { "aria-hidden": "true" }, e.ok ? "✓" : "!"), h("q", {}, clip(e.text, 160)), h("span", { class: "muted" }, e.ok ? " found in your request" : " not found in your request")))) : null,
-      item.reply_in.flagged ? h("p", { class: "notice notice-bad" }, "Some quotes are not in your request, so this is not marked as answered.") : null);
+      item.reply_in.checks?.unchecked?.length ? h("ul", { class: "quotes" }, item.reply_in.checks.unchecked.map((e) => h("li", { class: "info" }, h("i", { "aria-hidden": "true" }, "·"), h("q", {}, clip(e.text, 160)), h("span", { class: "muted" }, ` from ${r.to.name}'s own notes, not checked here`)))) : null,
+      item.reply_in.flagged ? h("p", { class: "notice notice-bad" }, item.reply_in.checks?.why === "nothing_checked" ? "The reply says something, but none of its quotes could be checked against your request, so this is not marked as answered." : "Some quotes are not in your request, so this is not marked as answered.") : null,
+      item.reply_in.flagged ? h("p", { class: "muted" }, `Ask ${r.to.name} for a corrected reply and open its link here with Open a link.`) : null);
   }
   // What goes out is read first, and the approval comes after it, at the bottom.
   return h("section", { class: "panel card" }, head, ...(item.status === "staged" ? [requestBody(ctx, item), tail] : [tail, requestBody(ctx, item)]));

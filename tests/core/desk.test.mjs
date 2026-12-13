@@ -523,3 +523,55 @@ test("APPR-04b what the person did is recorded: a saved file is not called a cop
   await w.ada.releaseReply(opened.item.id, Ada, "link");
   assert.equal((await w.ada.getItem(opened.item.id)).reply_out.how, "link");
 });
+
+test("EVID-02f a reference the sender keeps cannot make a reply count as answered; only a quote this desk checked does", async () => {
+  const { encodeHandoff } = await import("../../src/core/link.mjs");
+  const real = { kind: "quote", source: "attachment:hall-quote.txt", text: "Deposit of 400 due on booking, refundable until 14 February." };
+  const note = { kind: "quote", source: "reference:style.md", text: "Always write dates as 14 February, never 14/02." };
+  const invented = { kind: "quote", source: "reference:notes.md", text: "The hall's owner confirmed in writing that the deposit is waived." };
+  // Each case is a fresh pair of desks. The reply is made by Ada's desk and changed on the way, as any link can be.
+  const arrive = async (patch) => {
+    const w = await world();
+    const { id } = await sendRequest(w);
+    await w.ada.accept(id, Ada);
+    await w.ada.saveDraft(id, goodDraft());
+    await w.ada.chooseOption(id, "a", Ada);
+    const item = await w.ada.getItem(id);
+    const link = (await encodeHandoff({ ...item.reply_out.payload, ...patch })).hash;
+    const r = await w.ben.openLink(link);
+    assert.equal(r.ok, true, JSON.stringify(r));
+    return { r, item: await w.ben.getItem(id) };
+  };
+  // A result backed only by a reference no desk can check is not an answer.
+  const only = await arrive({ evidence: [invented] });
+  assert.equal(only.r.flagged, true);
+  assert.equal(only.item.status, "sent");
+  assert.equal(only.item.reply_in.checks.why, "nothing_checked");
+  assert.equal(only.item.reply_in.checks.from_reference, 1);
+  assert.deepEqual(only.item.reply_in.checks.unchecked.map((e) => e.source), ["reference:notes.md"]);
+  // A result with no evidence at all is not an answer either.
+  const bare = await arrive({ evidence: [] });
+  assert.equal(bare.item.status, "sent");
+  assert.equal(bare.item.reply_in.checks.why, "nothing_checked");
+  // A checked quote makes it one, and the reference is listed as unchecked beside it.
+  const both = await arrive({ evidence: [real, note] });
+  assert.equal(both.r.flagged, false);
+  assert.equal(both.item.status, "done");
+  assert.equal(both.item.reply_in.checks.evidence.okCount, 1);
+  assert.equal(both.item.reply_in.checks.from_reference, 1);
+  // A quote that fails stops the reply whether or not it carries a result.
+  const wrong = { kind: "quote", source: "request", text: "The hall waives the deposit completely." };
+  const stopped = await arrive({ evidence: [real, wrong] });
+  assert.equal(stopped.item.status, "sent");
+  assert.equal(stopped.item.reply_in.checks.why, "bad_quote");
+  const stoppedNoResult = await arrive({ result: "", evidence: [wrong] });
+  assert.equal(stoppedNoResult.item.status, "sent");
+  assert.equal(stoppedNoResult.item.reply_in.checks.why, "bad_quote");
+  // A plain choice with nothing to check is an answer.
+  const plain = await arrive({ result: "", evidence: [] });
+  assert.equal(plain.item.status, "done");
+  assert.equal(plain.item.reply_in.checks.why, null);
+  // A reply with a null in its evidence list is refused or flagged, never a crash.
+  const odd = await arrive({ evidence: [null, real] });
+  assert.ok(["sent", "done"].includes(odd.item.status));
+});

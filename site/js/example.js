@@ -3,7 +3,7 @@
 import { prepareHandoff } from "../core/handoff.mjs";
 
 const QUOTE = `Harbor Hall quote
-Capacity: 40 seated. Deposit of 400 due on booking, refundable until 14 February.
+Capacity: 40 seated. Deposit of 400 EUR due on booking, refundable until 14 February.
 Free dates: 14, 21 and 28 March. Access: step-free entrance on the harbour side.`;
 const LOFT = `Loft Studio note
 The owner will send a quote on Monday. Capacity: 30. Free dates: 21 and 28 March.
@@ -18,10 +18,10 @@ export function exampleFields(due) {
     card: {
       situation: "We need to book a venue for the March offsite.",
       options: [
-        { id: "a", title: "Harbor Hall", changes: "We book the hall now and pay the deposit of 400 on Friday." },
+        { id: "a", title: "Harbor Hall", changes: "We book the hall now and pay the deposit of 400 EUR on Friday." },
         { id: "b", title: "Loft Studio", changes: "We wait for the loft's quote, and the date may move a week." },
       ],
-      recommendation: { option: "a", why: "It is the only one with a stated deposit and refund date." },
+      recommendation: { option: "a", why: "It is the only one with a stated deposit and refund date: 400 EUR, refundable until 14 February." },
       due,
       if_late: "The hall goes to the next group.",
     },

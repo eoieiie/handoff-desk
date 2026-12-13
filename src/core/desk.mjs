@@ -203,12 +203,17 @@ export class Desk {
     let status = "declined";
     if (p.status === "done") {
       const sources = sourcesFor(item.request);
-      const here = (p.evidence ?? []).filter((e) => !String(e.source ?? "").startsWith("reference:"));
-      const there = (p.evidence ?? []).filter((e) => String(e.source ?? "").startsWith("reference:"));
-      const verified = verifyEvidence(here, sources);
+      const all = Array.isArray(p.evidence) ? p.evidence : [];
+      const isReference = (e) => String(e?.source ?? "").startsWith("reference:");
+      const verified = verifyEvidence(all.filter((e) => !isReference(e)), sources);
+      const unchecked = all.filter(isReference).map((e) => ({ source: String(e.source), text: String(e?.text ?? "") }));
       const hasResult = str(p.result) !== "";
-      const complete = !hasResult || (verified.badCount === 0 && verified.okCount + there.length > 0);
-      checks = { evidence: verified, from_reference: there.length, complete };
+      // Only a quote this desk could check counts. One that fails stops the reply, and a reply that says
+      // something needs at least one that passes. A reference the sender keeps cannot be checked here, so
+      // it is shown as unchecked and never counts toward "answered" (EVID-02f).
+      const why = verified.badCount > 0 ? "bad_quote" : hasResult && verified.okCount === 0 ? "nothing_checked" : null;
+      const complete = why === null;
+      checks = { evidence: verified, from_reference: unchecked.length, unchecked, complete, why };
       status = complete ? "done" : "sent";
     }
     item.reply_in = { payload: p, fp, checks, flagged: checks ? !checks.complete : false };

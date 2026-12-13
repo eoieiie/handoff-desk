@@ -29,13 +29,13 @@ const say = (content) => ({ content });
 
 /** The quotes a good answer would use for the example request. */
 export const EXAMPLE_QUOTES = [
-  { kind: "quote", source: "attachment:hall-quote.txt", text: "Deposit of 400 due on booking, refundable until 14 February." },
+  { kind: "quote", source: "attachment:hall-quote.txt", text: "Deposit of 400 EUR due on booking, refundable until 14 February." },
   { kind: "quote", source: "attachment:loft-note.txt", text: "No deposit has been stated yet." },
 ];
 
 /** "honest": the worker checks its quotes first. "fabricate": it saves a quote that is not in the request. */
 export const mode = { worker: "honest" };
-export const FABRICATED = [{ kind: "quote", source: "attachment:hall-quote.txt", text: "Deposit of 900 due on booking, refundable until 2 February." }];
+export const FABRICATED = [{ kind: "quote", source: "attachment:hall-quote.txt", text: "Deposit of 900 EUR due on booking, refundable until 2 February." }];
 
 export function scripted(body) {
   const { system, user, results, tools } = turnOf(body);
