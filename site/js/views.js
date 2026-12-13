@@ -16,6 +16,9 @@ const STATUS = {
 /** [label, tone]. A draft the checks stopped says "Draft needs a fix"; one they passed says "Draft ready". */
 export const statusOf = (item, locked) => {
   if (item.dir === "in" && item.status === "accepted" && item.draft) return locked ? ["Draft needs a fix", "bad"] : ["Draft ready to read", "ready"];
+  // What the person did is what is said: a copied link and a saved file are not a delivery.
+  if (item.dir === "out" && item.status === "sent" && item.release?.how === "file") return ["File saved, delivery unconfirmed", "work"];
+  if (item.dir === "in" && item.status === "done" && item.reply_out?.how === "file") return ["Reply file saved", "done"];
   return STATUS[item.dir === "in" ? "in" : "out"][item.status] ?? [item.status, "work"];
 };
 const LETTER = (i) => String.fromCharCode(65 + i);
@@ -64,7 +67,7 @@ export function rail(ctx) {
     ];
   } else if (state.tab === "sent") {
     body = toPassOn.length || waiting.length
-      ? [toPassOn.length ? [head(`Approved, link not copied · ${toPassOn.length}`), rows(toPassOn)] : null, waiting.length ? [head(`Link copied, waiting for an answer · ${waiting.length}`), rows(waiting)] : null]
+      ? [toPassOn.length ? [head(`Approved, link not copied · ${toPassOn.length}`), rows(toPassOn)] : null, waiting.length ? [head(`Waiting for an answer · ${waiting.length}`, "delivery unconfirmed"), rows(waiting)] : null]
       : h("p", { class: "rail-empty" }, "Nothing waiting for a reply.");
   } else {
     const list = state.tab === "inbox" ? open : closed;
@@ -337,7 +340,7 @@ function outgoingView(ctx, item) {
       item.privacy.length ? h("p", { class: "notice notice-bad" }, `It holds ${item.privacy.map((f) => f.label).join(", ")}. Take it out, or say why it should go.`, why) : null,
       h("div", { class: "buttons" }, btn("Approve", { class: "primary", onClick: async () => { const x = await ctx.desk.approveOutgoing(item.id, ctx.PERSON, { override_reason: why.value }); if (!x.ok) return toast(x.message); toast("Approved. Copy the link when you are ready."); ctx.refresh(); } }), btn("Discard", { onClick: () => ctx.act(() => ctx.desk.discardOutgoing(item.id, ctx.PERSON), "Discarded.") })));
   } else if (["approved", "sent"].includes(item.status)) {
-    tail = h("div", { class: "ready" }, h("h3", {}, item.status === "approved" ? "Approved. The link is not copied yet" : `Link copied. Waiting for ${r.to.name}'s answer`),
+    tail = h("div", { class: "ready" }, h("h3", {}, item.status === "approved" ? "Approved. The link is not copied yet" : `${item.release?.how === "file" ? "File saved" : "Link copied"}. Waiting for ${r.to.name}'s answer`),
       linkRow(ctx, "Request link", () => ctx.desk.getOutgoingLink(item.id), item.status === "sent", (l, how) => ctx.desk.releaseOutgoing(item.id, ctx.PERSON, how)),
       item.status === "approved" ? h("div", { class: "buttons" }, btn("Undo approval", { onClick: () => ctx.act(() => ctx.desk.undoOutgoing(item.id, ctx.PERSON), "Undone. Nothing left this desk.") })) : h("p", { class: "muted" }, `This desk cannot see whether ${r.to.name} got it; passing it on is yours. When ${r.to.name} answers, open the reply link here.`));
   } else if (reply) {

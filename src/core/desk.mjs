@@ -544,6 +544,7 @@ export class Desk {
     const out = await this.getReplyLink(id);
     if (!item.reply_out.released) {
       item.reply_out.released = true;
+      item.reply_out.how = how;
       if (item.status === "approved") item.status = "done";
       await this._save(item);
       await this._log("link_released", item, { fp: fp8(item.reply_out.fp), how }, actor);

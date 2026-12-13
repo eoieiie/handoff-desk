@@ -60,7 +60,7 @@ export class AssistantMount {
     const peer = item.request?.to?.name ?? "the other desk";
     const now = {
       approved: `Approved. The link has not been copied for ${peer} yet.`,
-      sent: `Link copied for ${peer}. Waiting for the answer; arrival is not confirmed.`,
+      sent: `${item.release?.how === "file" ? "File saved" : "Link copied"} for ${peer}. Waiting for the answer; arrival is not confirmed.`,
       done: `${peer}'s answer has arrived.`,
       declined: `${peer} declined the request.`,
       discarded: "Discarded. Nothing was sent.",

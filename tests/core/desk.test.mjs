@@ -507,3 +507,19 @@ test("PRIV-03h the sender's own personal words are read in every part that trave
   const staged = await w3.ben.stageOutgoing({ payload: sneaky }, agent("desk"));
   assert.deepEqual(staged.item.privacy.map((f) => f.kind), ["word"]);
 });
+
+test("APPR-04b what the person did is recorded: a saved file is not called a copied link", async () => {
+  const w = await world();
+  const prepared = await prepareHandoff(intakeArgs(), intakeFor(), { now: w.now(), rng: w.rng });
+  const { item } = await w.ben.stageOutgoing({ payload: prepared.payload, hash: prepared.hash }, agent("desk"));
+  await w.ben.approveOutgoing(item.id, Ben);
+  await w.ben.releaseOutgoing(item.id, Ben, "file");
+  const sent = await w.ben.getItem(item.id);
+  assert.equal(sent.status, "sent");
+  assert.equal(sent.release.how, "file");
+  const out = await w.ben.getOutgoingLink(item.id);
+  const opened = await w.ada.openLink(out.link);
+  await w.ada.chooseOption(opened.item.id, "a", Ada, {});
+  await w.ada.releaseReply(opened.item.id, Ada, "link");
+  assert.equal((await w.ada.getItem(opened.item.id)).reply_out.how, "link");
+});
