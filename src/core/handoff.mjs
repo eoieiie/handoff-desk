@@ -19,21 +19,29 @@ export function newId(prefix, rng = Math.random) {
 const str = (v) => (typeof v === "string" ? v.trim() : "");
 const isOrigin = (v) => /^https?:\/\/[^\s/]+$/.test(str(v));
 
-/** The sizes a request keeps to. The intake and the desk that receives the request read the same list. */
-function sizeProblems({ title, text, attachments }) {
+const FILE_TYPE = /^[a-z]+\/[a-z0-9.+-]{1,40}$/i;
+
+/** The sizes and shapes a request keeps to. The intake and the desk that receives the request read the same list. */
+function sizeProblems({ title, text, attachments, strictType = false }) {
   const problems = [];
   if (str(title).length > LIMITS.title) problems.push(`title is longer than ${LIMITS.title} characters`);
   if (str(text).length > LIMITS.text) problems.push(`text is longer than ${LIMITS.text} characters`);
   if (attachments.length > LIMITS.attachments) problems.push(`more than ${LIMITS.attachments} attachments`);
   if (attachments.some((x) => !str(x?.name) || typeof x?.text !== "string" || x.text.length > LIMITS.attachmentText)) problems.push("an attachment has no name or is too long");
+  if (attachments.some((x) => (strictType || x?.mime !== undefined) && !FILE_TYPE.test(str(x?.mime)))) problems.push("an attachment's type is not a file type such as text/plain");
   return problems;
 }
 
-/** Every part of a request that a person reads, as one text for the privacy check. */
-function readableParts({ title, text, card, attachments }) {
-  return [title, text, card?.situation, card?.if_late, card?.recommendation?.why, ...(card?.options ?? []).flatMap((o) => [o?.title, o?.changes]), ...attachments.map((x) => x?.text)]
-    .filter((part) => typeof part === "string")
-    .join("\n");
+/**
+ * Every string a request carries: each value, and the name of each part. The privacy check reads all of it, so
+ * no part that travels can hold what the check looks for and go unread.
+ */
+export function everyString(value, out = [], depth = 0) {
+  if (depth > 8) throw new RangeError("nested too deeply");
+  if (typeof value === "string") out.push(value);
+  else if (Array.isArray(value)) for (const v of value) everyString(v, out, depth + 1);
+  else if (value && typeof value === "object") for (const [k, v] of Object.entries(value)) { out.push(k); everyString(v, out, depth + 1); }
+  return out;
 }
 
 /** The sentence an intake agent says about when the owner will look at it. */
@@ -63,7 +71,21 @@ export async function prepareHandoff(args, intake, { now, rng = Math.random }) {
     return { ok: false, reason: "incomplete", missing, problems, ask: describeGaps({ missing, problems }) + " Ask the sender for these, then call again with the whole request." };
   }
 
-  const found = scan(readableParts({ title: a.title, text: a.text, card: a.card, attachments }));
+  // Everything that will travel, built first, so the check reads exactly what a person will receive.
+  const body = {
+    from: { name: str(a.from_name), desk_id: str(a.from_desk_id), desk: str(a.from_desk) },
+    to: { name: intake.owner.name, desk_id: intake.owner.id, desk: intake.owner.origin },
+    title: str(a.title), text: a.text,
+    fields: { deliverable: str(a.deliverable), done_when: str(a.done_when) || str(a.card.done_when), due: a.card.due, if_late: str(a.card.if_late), before_review: false },
+    card: {
+      situation: str(a.card.situation),
+      options: a.card.options.map((o) => ({ id: str(o.id), title: str(o.title), changes: str(o.changes) })),
+      recommendation: { option: str(a.card.recommendation.option), why: str(a.card.recommendation.why) },
+      due: a.card.due, if_late: str(a.card.if_late),
+    },
+    attachments: attachments.map((x) => ({ name: str(x.name), mime: str(x.mime) || "text/plain", text: x.text })),
+  };
+  const found = scan(everyString(body).join("\n"));
   if (found.length) {
     return { ok: false, reason: "private", findings: describeFindings(found).map(({ kind, label }) => ({ kind, label })), ask: "The request holds personal details. Remove them from the request and call again; do not repeat them in your answer." };
   }
@@ -82,20 +104,7 @@ export async function prepareHandoff(args, intake, { now, rng = Math.random }) {
   }
 
   const id = newId("r", rng);
-  const payload = {
-    v: 1, type: "request", id, created: received.toISOString(),
-    from: { name: str(a.from_name), desk_id: str(a.from_desk_id), desk: str(a.from_desk) },
-    to: { name: intake.owner.name, desk_id: intake.owner.id, desk: intake.owner.origin },
-    title: str(a.title), text: a.text,
-    fields: { deliverable: str(a.deliverable), done_when: str(a.done_when) || str(a.card.done_when), due: a.card.due, if_late: str(a.card.if_late), before_review: flagged },
-    card: {
-      situation: str(a.card.situation),
-      options: a.card.options.map((o) => ({ id: str(o.id), title: str(o.title), changes: str(o.changes) })),
-      recommendation: { option: str(a.card.recommendation.option), why: str(a.card.recommendation.why) },
-      due: a.card.due, if_late: str(a.card.if_late),
-    },
-    attachments: attachments.map((x) => ({ name: str(x.name), mime: str(x.mime) || "text/plain", text: x.text })),
-  };
+  const payload = { v: 1, type: "request", id, created: received.toISOString(), ...body, fields: { ...body.fields, before_review: flagged } };
   const { hash, fingerprint, length } = await encodeHandoff(payload);
   const sentence = reviewSentence(intake.owner.name, intake.review, when);
   return {
@@ -118,19 +127,24 @@ export async function prepareHandoff(args, intake, { now, rng = Math.random }) {
  * @returns {{ok: true} | {ok: false, reason: "incomplete" | "private", message: string, missing?: string[], problems?: string[], findings?: object[]}}
  */
 export function checkReceivedRequest(p) {
-  const asker = str(p?.from?.name) || "the sender";
+  // A name is repeated only when it is short and holds nothing the check would stop.
+  const given = str(p?.from?.name);
+  const asker = given && given.length <= 60 && !scan(given).length ? given : "the sender";
   const missing = [];
   for (const [label, value] of [["title", p?.title], ["text", p?.text], ["from.name", p?.from?.name], ["from.desk_id", p?.from?.desk_id]]) if (!str(value)) missing.push(label);
+  if (!/^[\w-]{1,40}$/.test(str(p?.id))) missing.push("id");
   if (!isOrigin(p?.from?.desk)) missing.push("from.desk");
   if (!str(p?.fields?.done_when) && !str(p?.card?.done_when)) missing.push("done_when");
   const attachments = Array.isArray(p?.attachments) ? p.attachments : [];
   const cardCheck = validateCard(p?.card);
   for (const m of cardCheck.missing) missing.push(`card.${m}`);
-  const problems = [...cardCheck.problems, ...sizeProblems({ title: p?.title, text: p?.text, attachments })];
+  const problems = [...cardCheck.problems, ...sizeProblems({ title: p?.title, text: p?.text, attachments, strictType: true })];
+  let words = "";
+  try { words = everyString(p).join("\n"); } catch { problems.push("the request is nested too deeply"); }
   if (missing.length || problems.length) {
     return { ok: false, reason: "incomplete", missing, problems, message: `This request was not added. ${describeGaps({ missing, problems })} Ask ${asker} to send it again with the whole card.` };
   }
-  const found = scan(readableParts({ title: p.title, text: p.text, card: p.card, attachments }));
+  const found = scan(words);
   if (found.length) {
     const labels = [...new Set(found.map((f) => f.label))];
     return { ok: false, reason: "private", findings: describeFindings(found).map(({ kind, label }) => ({ kind, label })), message: `This request was not added: it holds ${labels.join(", ")}. Ask ${asker} to take it out and send it again.` };

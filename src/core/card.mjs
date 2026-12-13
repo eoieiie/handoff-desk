@@ -34,6 +34,7 @@ export function validateCard(card) {
   const ids = new Set();
   options.forEach((o, i) => {
     if (!text(o?.id)) problems.push(`choice ${i + 1} has no id`);
+    else if (!/^[A-Za-z0-9_-]{1,24}$/.test(text(o.id))) problems.push(`choice ${i + 1} id must be a short code of letters, digits, - or _`);
     else if (ids.has(o.id)) problems.push(`choice id ${o.id} is used twice`);
     ids.add(o?.id);
     if (!text(o?.title)) problems.push(`choice ${i + 1} has no title`);

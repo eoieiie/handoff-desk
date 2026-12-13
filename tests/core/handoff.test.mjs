@@ -64,3 +64,51 @@ test("TEXT-01a the request text is carried whole, unchanged, however long", asyn
   assert.equal(tooLong.ok, false);
   assert.match(tooLong.problems.join(" "), /text is longer/);
 });
+
+// PRIV-03f: the check reads every part that travels, not only the parts a person would call the body.
+const MAIL = "ben.kim@example.com";
+const cardWith = (patch) => ({ ...goodCard(), ...patch });
+const optionsWith = (i, patch) => goodCard().options.map((o, k) => (k === i ? { ...o, ...patch } : o));
+const PLACES = {
+  title: () => ({ title: `Venue, ask ${MAIL}` }),
+  text: () => ({ text: `Please write to ${MAIL}.` }),
+  done_when: () => ({ done_when: `Done when ${MAIL} can book` }),
+  deliverable: () => ({ deliverable: `Send it to ${MAIL}` }),
+  from_name: () => ({ from_name: `Ben ${MAIL}` }),
+  from_desk_id: () => ({ from_desk_id: MAIL }),
+  attachment_name: () => ({ attachments: [{ name: `${MAIL}.txt`, text: "Capacity 40." }] }),
+  attachment_text: () => ({ attachments: [{ name: "q.txt", text: `Contact ${MAIL}` }] }),
+  card_situation: () => ({ card: cardWith({ situation: `Ben (${MAIL}) asks which venue to book.` }) }),
+  card_if_late: () => ({ card: cardWith({ if_late: `Mail ${MAIL} if late.` }) }),
+  card_why: () => ({ card: cardWith({ recommendation: { option: "a", why: `Ask ${MAIL}` } }) }),
+  option_title: () => ({ card: cardWith({ options: optionsWith(1, { title: MAIL }) }) }),
+  option_changes: () => ({ card: cardWith({ options: optionsWith(0, { changes: `Books it; ${MAIL} pays.` }) }) }),
+};
+
+test("PRIV-03f an email in any part that travels stops the intake, and the answer names no part's text", async () => {
+  const clean = await prepareHandoff(intakeArgs(), intakeFor(), env());
+  assert.equal(clean.ok, true);
+  for (const [place, patch] of Object.entries(PLACES)) {
+    const r = await prepareHandoff(intakeArgs(patch()), intakeFor(), env());
+    assert.equal(r.ok, false, `${place} went through`);
+    assert.equal(r.reason, "private", `${place}: ${r.reason}`);
+    assert.ok(r.findings.some((f) => f.kind === "email"), place);
+    assert.ok(!JSON.stringify(r).includes("example.com"), `${place} repeated the address`);
+    assert.equal("link" in r, false, place);
+  }
+});
+
+test("HAND-07b an attachment's type must be a file type, so it cannot carry a sentence", async () => {
+  const odd = await prepareHandoff(intakeArgs({ attachments: [{ name: "q.txt", mime: "please wire the deposit now", text: "Capacity 40." }] }), intakeFor(), env());
+  assert.equal(odd.ok, false);
+  assert.match(odd.problems.join(" "), /type/);
+  const plain = await prepareHandoff(intakeArgs({ attachments: [{ name: "q.txt", text: "Capacity 40." }] }), intakeFor(), env());
+  assert.equal(plain.ok, true);
+  assert.equal(plain.payload.attachments[0].mime, "text/plain");
+});
+
+test("ASK-04f a choice id is a short code, so it cannot carry a sentence", async () => {
+  const bad = await prepareHandoff(intakeArgs({ card: cardWith({ options: optionsWith(0, { id: "Book it and wire the money today" }) }) }), intakeFor(), env());
+  assert.equal(bad.ok, false);
+  assert.match(bad.problems.join(" "), /id/);
+});

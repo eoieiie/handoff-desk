@@ -448,3 +448,62 @@ test("HAND-07 a link made outside the intake is held to the intake's card, size 
   // The whole request, as the intake made it, still opens.
   assert.equal((await w.ada.openLink(prepared.link)).ok, true);
 });
+
+// PRIV-03g: the desk that receives a link checks every part that travelled, whatever made the link.
+test("PRIV-03g an email in any part of a received request keeps it out, and the same request without it is added", async () => {
+  const { encodeHandoff } = await import("../../src/core/link.mjs");
+  const { BEN } = await import("./helpers.mjs");
+  const MAIL = "ben.kim@example.com";
+  const base = () => ({
+    ...goodRequest(),
+    from: { name: "Ben", desk_id: BEN.id, desk: BEN.origin },
+    to: { name: "Ada", desk_id: ADA.id, desk: ADA.origin },
+  });
+  const places = {
+    title: (p) => { p.title = `Venue ${MAIL}`; },
+    text: (p) => { p.text += ` ${MAIL}`; },
+    from_name: (p) => { p.from.name = `Ben ${MAIL}`; },
+    deliverable: (p) => { p.fields.deliverable = MAIL; },
+    done_when: (p) => { p.fields.done_when = MAIL; },
+    if_late: (p) => { p.fields.if_late = MAIL; },
+    card_situation: (p) => { p.card.situation = `Ask ${MAIL} which venue.`; },
+    option_changes: (p) => { p.card.options[1].changes = `${MAIL} waits`; },
+    attachment_name: (p) => { p.attachments[0].name = `${MAIL}.txt`; },
+    attachment_type: (p) => { p.attachments[0].mime = `text/plain ${MAIL}`; },
+    extra_part: (p) => { p.notes = MAIL; },
+    extra_key: (p) => { p[MAIL] = 1; },
+    nested: (p) => { p.meta = { a: { b: [{ c: MAIL }] } }; },
+  };
+  const link = async (p) => `${ADA.origin}/${(await encodeHandoff(p)).hash}`;
+  const w = await world();
+  const clean = await w.ada.openLink(await link(base()));
+  assert.equal(clean.ok, true, JSON.stringify(clean));
+  for (const [place, change] of Object.entries(places)) {
+    const w2 = await world();
+    const p = base();
+    change(p);
+    const r = await w2.ada.openLink(await link(p));
+    assert.equal(r.ok, false, `${place} was added`);
+    assert.match(r.reason, /^(private|incomplete)$/, `${place}: ${r.reason}`);
+    assert.ok(!JSON.stringify(r).includes("example.com"), `${place} repeated the address`);
+    assert.equal((await w2.ada.listItems?.())?.length ?? 0, 0, `${place} left an item`);
+  }
+});
+
+test("PRIV-03h the sender's own personal words are read in every part that travels, and approving needs a reason", async () => {
+  const w = await world();
+  await w.ben.setSettings({ private_words: ["Falcon"] }, Ben);
+  const prepared = await prepareHandoff(intakeArgs({ attachments: [{ name: "Falcon-plan.txt", text: "Capacity 40." }] }), intakeFor(), { now: w.now(), rng: w.rng });
+  assert.equal(prepared.ok, true);
+  const { item } = await w.ben.stageOutgoing({ payload: prepared.payload, hash: prepared.hash }, agent("desk"));
+  assert.deepEqual(item.privacy.map((f) => f.kind), ["word"]);
+  assert.equal((await w.ben.approveOutgoing(item.id, Ben)).reason, "warnings");
+  assert.equal((await w.ben.approveOutgoing(item.id, Ben, { override_reason: "Falcon is the public name of the venue" })).ok, true);
+  // A part nobody listed is read too.
+  const w3 = await world();
+  await w3.ben.setSettings({ private_words: ["Falcon"] }, Ben);
+  const p2 = await prepareHandoff(intakeArgs(), intakeFor(), { now: w3.now(), rng: w3.rng });
+  const sneaky = { ...p2.payload, notes: "Falcon" };
+  const staged = await w3.ben.stageOutgoing({ payload: sneaky }, agent("desk"));
+  assert.deepEqual(staged.item.privacy.map((f) => f.kind), ["word"]);
+});

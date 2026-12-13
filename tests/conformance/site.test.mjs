@@ -118,3 +118,48 @@ test("HAND-01 / APPR-01 a request goes from Ben's agent to Ada's intake and back
   assert.equal(opened.item.request.title, "Pick a venue");
   assert.deepEqual(await benDesk.desk.verifyLedger(), { ok: true });
 });
+
+test("HAND-01c an attachment longer than one page is read to its end, page by page, with the same text that is checked", async () => {
+  const { encodeHandoff } = await import("../../src/core/link.mjs");
+  const adaA = await load("ada", "site-actions.js");
+  const adaDesk = await load("ada", "js/desk-instance.js");
+  const defs = {};
+  adaA.registerActions({ register: (d) => (defs[d.name] = d) });
+  await adaDesk.ready;
+  const long = Array.from({ length: 650 }, (_, i) => `Line ${String(i).padStart(4, "0")} of the hall quote.`).join("\n"); // about 19,000 characters
+  assert.ok(long.length > 12000 && long.length <= 20000);
+  const payload = {
+    v: 1, type: "request", id: "r_longread", created: "2027-01-05T09:00:00.000Z",
+    from: { name: "Ben", desk_id: "desk_ben", desk: DEFAULTS.origins.ben }, to: { name: "Ada", desk_id: "desk_ada", desk: DEFAULTS.origins.ada },
+    title: "Read a long quote", text: "Please read the quote.",
+    fields: { deliverable: "A summary", done_when: "Ben can book", due: "2099-01-08T17:00:00+09:00", if_late: "The hall goes to the next group.", before_review: false },
+    card: {
+      situation: "Ben needs a venue.", options: [{ id: "a", title: "Harbor Hall", changes: "Books the hall." }, { id: "b", title: "Loft Studio", changes: "Waits." }],
+      recommendation: { option: "a", why: "Its date is free." }, due: "2099-01-08T17:00:00+09:00", if_late: "The hall goes to the next group.",
+    },
+    attachments: [{ name: "long-quote.txt", mime: "text/plain", text: long }, { name: "short.txt", mime: "text/plain", text: "Capacity 40." }],
+  };
+  const opened = await adaDesk.desk.openLink(`${DEFAULTS.origins.ada}/${(await encodeHandoff(payload)).hash}`);
+  assert.equal(opened.ok, true, JSON.stringify(opened));
+  const first = await defs.read_request.execute({ id: "r_longread" });
+  const [a1, shortOne] = first.attachments;
+  assert.equal(a1.cut, true);
+  assert.equal(a1.next_offset, 12000);
+  assert.equal(a1.characters, long.length);
+  assert.equal(shortOne.cut, false);
+  assert.equal(shortOne.next_offset, null);
+  let text = a1.text; let next = a1.next_offset; let pages = 1;
+  while (next !== null) {
+    const more = await defs.read_request.execute({ id: "r_longread", attachment: "long-quote.txt", offset: next });
+    const page = more.attachments[0];
+    assert.equal(page.from, next);
+    text += page.text; next = page.next_offset; pages += 1;
+    assert.ok(pages < 5);
+  }
+  assert.equal(text, long);
+  assert.equal(pages, 2);
+  // A quote that sits past the first page is found by the same check the person sees.
+  const late = "Line 0649 of the hall quote.";
+  const check = await defs.check_draft.execute({ id: "r_longread", text: "The quote ends as follows.", evidence: [{ kind: "quote", source: "attachment:long-quote.txt", text: late }] });
+  assert.equal(check.ok, true, JSON.stringify(check));
+});

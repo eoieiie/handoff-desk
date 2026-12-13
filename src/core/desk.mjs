@@ -12,7 +12,7 @@ import { scan } from "./privacy.mjs";
 import { runChecks, sourcesFor } from "./checks.mjs";
 import { validateCard, describeGaps, TAGS, cardMetrics, learnedRules } from "./card.mjs";
 import { planReview, estimateMinutes, calibrationFactor, DEFAULT_REVIEW } from "./review.mjs";
-import { buildReply, checkReceivedRequest, LIMITS } from "./handoff.mjs";
+import { buildReply, checkReceivedRequest, everyString, LIMITS } from "./handoff.mjs";
 import { verifyEvidence } from "./evidence.mjs";
 
 export class GateError extends Error {
@@ -180,7 +180,7 @@ export class Desk {
     // The same rules the intake applies, made again here: a link can come from anything (HAND-07).
     const verdict = checkReceivedRequest(p);
     if (!verdict.ok) return { ok: false, reason: verdict.reason, message: verdict.message, missing: verdict.missing, problems: verdict.problems, findings: verdict.findings };
-    const all = [p.title, p.text, ...p.attachments.map((a) => a.text)].join("\n");
+    const all = everyString(p).join("\n");
     const item = {
       id: p.id, dir: "in", status: "new", request: p, req_fp: fp, received_at: this.now().toISOString(),
       card_check: validateCard(p.card), flags: scan(all, { privateWords: this._words() }).map(({ kind, label }) => ({ kind, label })),
@@ -326,7 +326,8 @@ export class Desk {
     if (hash && hash !== own) throw new GateError("The link does not match the request it should carry.");
     const existing = await this.store.get("items", payload.id);
     if (existing) return { ok: true, duplicate: true, item: existing };
-    const found = scan([payload.title, payload.text, ...payload.attachments.map((a) => a.text)].join("\n"), { privateWords: this._words() });
+    // Every part that will travel is read, with the words this person marked as personal.
+    const found = scan(everyString(payload).join("\n"), { privateWords: this._words() });
     const item = {
       id: payload.id, dir: "out", status: "staged", request: payload, req_fp: fp, link_hash: own, received_at: this.now().toISOString(),
       privacy: found.map(({ kind, label }) => ({ kind, label })), approval: null, release: null, reply_in: null,
