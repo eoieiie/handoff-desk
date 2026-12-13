@@ -1,16 +1,84 @@
-# Handoff Desk (working name)
+# Handoff Desk
 
-Desks on the open agentic web. Agents hand a person work and decisions in one shape, at the time the person set. The person decides once. Nothing leaves without them.
+**Agents ask once. People decide once. Nothing leaves without a click.**
 
-Status: in development for the Open Agentic Web Challenge.
+Each person has a desk: a static open agentic website with an assistant beside it. Requests from other people and their agents arrive in one shape, a decision card. The person decides in one pass, and a reply exists only after that decision, as a fingerprinted link or file that the person passes on.
 
-## Check
+- **One card.** The situation in a sentence, two to four choices and what each changes, a recommendation with its reason, a deadline, and what stops if it is late.
+- **Two desks, two origins.** Ada's desk and Ben's desk are built from one source and each publishes `agent-manifest.json` with two networks: `<owner>_desk` (assistant, worker, verifier) and `ask_<owner>` (the public intake other sites call).
+- **Code at the gate.** Fingerprints, card shape, quotes found word for word in the source, personal details, assistants talking to themselves, claims that work is finished, and the approval itself are plain code. No model decides what may leave.
+
+## Try it in five minutes
+
+Hosted: Ada's desk and Ben's desk, [URL] and [URL]. To run it on your machine (Node 22 or newer, no install step):
 
 ```sh
-npm run check
+npm run build                      # writes dist/ada and dist/ben
+node tools/serve_pair.mjs dist     # Ada: http://127.0.0.1:4731  Ben: http://localhost:4732
 ```
 
-Every test name starts with the rule it proves, such as `OAW-3.2-04` (a rule of the Open Agentic Web MVP specification, section 3.2) or `SUB-02` (a submission requirement).
+**Without a model key**
+
+1. On Ada's desk choose **Try an example request**, pick a choice, and read the checklist above the buttons. The reply is ready, and its link does not exist before you choose.
+2. Choose **Write a request**, **Fill in an example**, **Prepare without the assistant**, read it, and approve it. Copy the link.
+3. On Ben's desk choose **Open a link**, paste it, decide, and copy the reply link. Open that on Ada's desk: the request is answered.
+4. Try **I can't decide yet** on a card, cut a link in half and open it, or open **Activity** to see the log check itself.
+
+**With the assistant.** Open the model settings in the right panel and connect OpenRouter, or paste a key for any OpenAI-compatible provider. The key stays in the browser tab and goes only to the provider. Then, on Ada's desk, write a request as above and say: *Prepare the request I wrote for Ben's desk and put it in my approval queue.* A consent card names Ben's origin before anything is sent to it.
+
+## What the assistants do, and what only a person does
+
+| An assistant can | Only the person can |
+|---|---|
+| list and read requests and see the review plan (`list_requests`, `read_request`, `review_plan`) | accept, decline or decide a card |
+| write a draft with quotes and run the code checks on it (`save_draft`, `check_draft`) | approve a reply or a request, which is what makes the link |
+| record what a second assistant found when it compared the draft with what the request asked (`save_check`) | copy the link or save the file |
+| remake a card the reader called unclear, from the part that was missing (`update_view`) | add files to the request being written |
+| write the request for another desk and put it in the approval queue (`update_outgoing`, `stage_request`) | |
+
+An assistant's tools are read tools and tools that prepare. The test `GATE-02` checks that no action of either desk can accept, approve, decline, send or release.
+
+## How it uses the Open Agentic Web specification
+
+| Spec | Where |
+|---|---|
+| Published networks (data only), manifest, links | `tools/site_networks.mjs`, `tools/build_sites.mjs` build them with the official `build_network.mjs` |
+| `website_*` actions with declared effects | `site/site-actions.js` (the page's own desk), `site/bridge/bridge-actions.js` (the public intake) |
+| Calling another site's network, consent card | `<owner>_desk` lists `ask_<peer>` by address; the runtime asks the person before it contacts the peer |
+| Private context (`sly_data`, named fields only) | the request's words go from the page to the peer's intake action and back, never through a model |
+| Bring your own key | the runtime's settings panel; `tests/e2e/two_desks.e2e.mjs` checks where the key goes |
+| Static rules | `node tools/oaw-static.mjs dist/ada` runs the specification's static rules on a built site |
+
+## Layout
+
+```
+src/core/     desk, checks, handoff, link, ledger, review, card: plain JavaScript, no model
+site/         the desk's page, its actions and the public intake bridge
+runtime/      the reference browser runtime with three small fixes (runtime/README.md)
+tools/        build, static checker, local server for the two desks
+tests/        rule-numbered tests (core, conformance, runtime) and a browser run (e2e)
+```
+
+## Tests
+
+```sh
+npm run check     # unit, conformance and runtime tests
+npm run build && npm run e2e   # needs Playwright: npm i -D playwright && npx playwright install chromium
+```
+
+Every test name starts with the rule it proves: `OAW-3.2-04` (a rule of the Open Agentic Web MVP specification, section 3.2), `GATE-02`, `EVID-01`, `SUB-02` (a submission requirement). `grep` a rule ID to find the rule, the test and the code. The browser run starts both desks on their own addresses, uses the real runtime and networks with a scripted model, and checks that a request travels out, is decided and comes back, that its words arrive unchanged and never reach a model, and that the key appears only in requests to the model provider.
+
+## Publishing the two desks
+
+```sh
+node tools/build_sites.mjs --out dist --ada-origin https://ada.example --ben-origin https://ben.example
+```
+
+Each folder in `dist/` is a complete static site. Its `vercel.json` carries the response headers a published site needs: cross-origin reads of the public files, and a locked-down worker.
+
+## Built with AI
+
+An AI coding assistant wrote most of the code and tests from the author's design and rules. The author set the direction and decides what is published. Details: `docs/AI_USAGE.md`.
 
 ## License
 
