@@ -217,3 +217,11 @@ nsdeploy plans to move to a runtime built on the neuro-san TS package (nsdeploy 
 That runtime has no `website_*` tools yet. Before a site switches to it, move the edits
 above to it and check that it offers those tools and runs a partner network on the
 caller's model and step limit.
+
+## Changes in Handoff Desk
+
+These edits are ours, on top of the copy listed in `SOURCE.md`. Each is covered by a test named after the rule it keeps (`tests/runtime/runtime.test.mjs`).
+
+- `remote.js` and `engine.js` fetch a partner's public files (`agent-manifest.json`, the network file, `links.json`) with `credentials: "omit"`, so no cookie of ours goes to another site (OAW-3.4-02).
+- `engine.js` treats a consent hook that returns anything but `"allow"` or `"always"` as a decline. The first copy treated no answer as allow (OAW-3.2-04).
+- `kernel.js` `validateNetwork` reports two agents with the same name as an error before any model call (OAW-3.1-01).

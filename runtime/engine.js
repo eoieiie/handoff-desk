@@ -1,4 +1,5 @@
 // Changed by agentic-web. See README.md in this folder for what changed.
+// Also changed by Handoff Desk. See "Changes in Handoff Desk" at the end of README.md in this folder.
 // engine.js — top-level orchestration: load a published network from an origin,
 // compile it (HOCON -> filter chain -> validate -> AgentNetwork), and run it. Owns
 // the intrinsics (LLM client, sandbox, trace) and implements resolveRemote, the
@@ -185,7 +186,8 @@ export class Engine {
       if (typeof this.onConsent !== "function") return "allow";
       const decision = await this.onConsent(info);
       if (decision === "always") { this.consent.set(info.peerOrigin, "always"); return "allow"; }
-      return decision || "allow";
+      // Handoff Desk: only an explicit "allow" contacts the other site. No answer is a decline.
+      return decision === "allow" ? "allow" : "decline";
     }, composition);
   }
 
@@ -294,7 +296,7 @@ export class Engine {
 
   async _loadPublishedLinks(base, networkName) {
     try {
-      const resp = await fetch(resolveUrl(base, "/links.json"), { cache: "no-store" });
+      const resp = await fetch(resolveUrl(base, "/links.json"), { cache: "no-store", credentials: "omit" });
       if (!resp.ok) return {};
       const doc = await resp.json();
       return doc?.networks?.[networkName] || {};

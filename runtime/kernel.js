@@ -1,5 +1,6 @@
 // kernel.js — the pure, framework-free orchestration logic.
 // Changed by agentic-web. See README.md in this folder for what changed.
+// Also changed by Handoff Desk. See "Changes in Handoff Desk" at the end of README.md in this folder.
 //
 // This module is the browser-side reference for what the plan calls the
 // "cross-compilable kernel": config filter chain, AgentNetwork, the activation
@@ -254,6 +255,13 @@ export function validateNetwork(network) {
   const errors = validate_network(network.config).filter((message) =>
     ![...network.linkSlots].some((ref) => message.includes(`references missing tool '${ref}'.`))
   );
+  // Handoff Desk: two agents with one name are an error, as the later one would silently replace the first.
+  const seenNames = new Set();
+  for (const agent of network.config.tools || []) {
+    if (!agent || typeof agent.name !== "string") continue;
+    if (seenNames.has(agent.name)) errors.push(`Agent '${agent.name}' is defined twice (duplicate agent name).`);
+    seenNames.add(agent.name);
+  }
   const warnings = [];
 
   // The externals/mcps list (for the trace's cross-origin permission view) is a

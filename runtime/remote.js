@@ -1,5 +1,6 @@
 // remote.js — the RemoteNetworkLoader intrinsic: fetch a peer origin's published
 // Changed by agentic-web. See README.md in this folder for what changed.
+// Also changed by Handoff Desk. See "Changes in Handoff Desk" at the end of README.md in this folder.
 // agent network (manifest + HOCON + coded-tool bundle) and make it runnable
 // locally. This is the "fetch-and-run-locally" cross-origin composition model:
 // there is no agent server — the caller's browser runs the peer's published files.
@@ -7,14 +8,14 @@
 export async function fetchManifest(originUrl) {
   const base = originUrl.replace(/\/$/, "");
   const url = `${base}/agent-manifest.json`;
-  const resp = await fetch(url);
+  const resp = await fetch(url, { credentials: "omit" });
   if (!resp.ok) throw new Error(`manifest fetch ${resp.status} for ${url}`);
   const manifest = await resp.json();
   return { manifest, base, url };
 }
 
 export async function fetchText(url) {
-  const resp = await fetch(url);
+  const resp = await fetch(url, { credentials: "omit" });
   if (!resp.ok) throw new Error(`fetch ${resp.status} for ${url}`);
   return resp.text();
 }

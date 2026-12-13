@@ -56,7 +56,7 @@ test("OAW-3.1-01a a malformed network is rejected before any model call", async 
   assert.equal(web.chatRequests().length, 0);
 });
 
-test("OAW-3.1-01b a network with two agents of the same name is rejected before any model call", { todo: "R9" }, async () => {
+test("OAW-3.1-01b a network with two agents of the same name is rejected before any model call", async () => {
   const web = oneDesk(network([agent("front", ["helper"]), agent("helper"), agent("helper")]));
   const { error, result } = await runTurn(web);
   assert.ok(error || /duplicate|twice/i.test(String(result?.text)), "the turn should fail");
@@ -119,13 +119,13 @@ test("OAW-3.2-04a when the visitor declines, nothing reaches the peer", async ()
   assert.equal(web.requestsTo(PEER).length, 0);
 });
 
-test("OAW-3.2-04b a consent hook that gives no answer does not allow contact", { todo: "R10" }, async () => {
+test("OAW-3.2-04b a consent hook that gives no answer does not allow contact", async () => {
   const web = twoDesks();
   await runTurn(web, { onConsent: async () => undefined });
   assert.equal(web.requestsTo(PEER).length, 0, "the runtime treated no answer as allow");
 });
 
-test("OAW-3.4-02 requests for public agent files carry no credentials", { todo: "R7" }, async () => {
+test("OAW-3.4-02 requests for public agent files carry no credentials", async () => {
   const web = twoDesks();
   await runTurn(web);
   const publicFiles = web.requests.filter((r) => /agent-manifest\.json$|\.network\.json$|links\.json$/.test(r.url));
