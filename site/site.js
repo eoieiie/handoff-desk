@@ -59,8 +59,8 @@ export class AssistantMount {
   static lineFor(original, item) {
     const peer = item.request?.to?.name ?? "the other desk";
     const now = {
-      approved: `Approved. It has not been passed on to ${peer} yet.`,
-      sent: `Passed on to ${peer}. Waiting for the answer.`,
+      approved: `Approved. The link has not been copied for ${peer} yet.`,
+      sent: `Link copied for ${peer}. Waiting for the answer; arrival is not confirmed.`,
       done: `${peer}'s answer has arrived.`,
       declined: `${peer} declined the request.`,
       discarded: "Discarded. Nothing was sent.",

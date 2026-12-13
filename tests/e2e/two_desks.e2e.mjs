@@ -59,10 +59,19 @@ test("two desks: a request goes out, is decided, and the answer comes back", asy
     link = await until(async () => { const v = await ada.page.locator("input[aria-label='Request link']").inputValue().catch(() => ""); return v.startsWith("http") ? v : ""; }, { what: "the link" });
     assert.match(link, /^http:\/\/localhost:4732\/#h=v1\./);
     // The chat line follows the request: approved, but not passed on yet.
-    await until(async () => /Approved\. It has not been passed on to Ben yet\./.test(await ada.page.locator("#ns-msgs").innerText()), { what: "the chat line after approval" });
+    await until(async () => /Approved\. The link has not been copied for Ben yet\./.test(await ada.page.locator("#ns-msgs").innerText()), { what: "the chat line after approval" });
     assert.ok(!/waits for your approval/.test(await ada.page.locator("#ns-msgs").innerText()), "the chat still says the request waits for approval");
+    assert.match(await ada.page.locator("#stage").innerText(), /Approved, link not copied yet/);
     await ada.page.getByRole("button", { name: "Copy link" }).click();
-    await until(async () => /Passed on to Ben\. Waiting for the answer\./.test(await ada.page.locator("#ns-msgs").innerText()), { what: "the chat line after the link was passed on" });
+    await until(async () => /Link copied for Ben\. Waiting for the answer; arrival is not confirmed\./.test(await ada.page.locator("#ns-msgs").innerText()), { what: "the chat line after the link was passed on" });
+    // A copied link is not called delivered: the card, the label and the tab say what is known.
+    await until(async () => /Link copied, delivery unconfirmed/.test(await ada.page.locator("#stage").innerText()), { what: "the label after the link was copied" });
+    const copied = await ada.page.locator("#stage").innerText();
+    assert.match(copied, /Link copied\. Waiting for Ben's answer/);
+    assert.match(copied, /cannot see whether Ben got it/);
+    assert.ok(!/\bSent\b/.test(copied), "a copied link is called sent");
+    assert.equal(await ada.page.getByRole("tab", { name: /^Outgoing/ }).count(), 1);
+    assert.equal(await ada.page.getByRole("tab", { name: /^Sent/ }).count(), 0);
   });
 
   await t.test("Ben opens the link and sees the card", async () => {
@@ -72,7 +81,7 @@ test("two desks: a request goes out, is decided, and the answer comes back", asy
     await shot(ben.page, "03-ben-card");
     await ben.page.getByText("Add a note").click();
     await ben.page.getByRole("textbox", { name: /A note for the reply/ }).fill("Book it for the 21st.");
-    await ben.page.getByRole("button", { name: /^A · Harbor Hall/ }).click();
+    await ben.page.getByRole("button", { name: /^Choose A · Harbor Hall/ }).click();
   });
 
   await t.test("the request's words reached Ben unchanged, and no model ever saw them", async () => {
@@ -95,7 +104,7 @@ test("two desks: a request goes out, is decided, and the answer comes back", asy
     // The chat no longer talks about a queue the request has left. It says the answer arrived, like the card does.
     await until(async () => /Ben's answer has arrived\./.test(await ada.page.locator("#ns-msgs").innerText()), { what: "the chat line after the answer" });
     const talk = await ada.page.locator("#ns-msgs").innerText();
-    assert.ok(!/waits for your approval|Waiting for the answer/.test(talk), "the chat still describes an earlier state");
+    assert.ok(!/waits for your approval|Waiting for the answer|has not been copied/.test(talk), "the chat still describes an earlier state");
     assert.equal((await ada.page.locator("#agent-app .ns-llmbadge").innerText()).trim(), "Model: example-model");
     await ada.page.locator("#toast").waitFor({ state: "hidden", timeout: 8000 }).catch(() => {});
     await shot(ada.page, "04-answered");
@@ -124,13 +133,20 @@ test("a received request: the assistant drafts with real quotes, and the person 
   const h = await startHarness({ dist: DIST, respond: scripted });
   t.after(() => h.close());
   const ada = await receive(h);
-  await ada.page.getByText("Draft from the assistant").waitFor({ timeout: 40000 });
+  await ada.page.getByText(/Draft reply to Ben/).waitFor({ timeout: 40000 });
   await ada.page.getByText(/Checked by the second assistant/).waitFor();
   const stage = await ada.page.locator("#stage").innerText();
   assert.match(stage, /2 of 2 quotes are in the request/);
   assert.match(stage, /1 of 2 asks covered/);
+  // The reply that will go back is read before the choice: the draft and its quotes come first, then the buttons.
+  const before = await ada.page.evaluate(() => ({ first: document.querySelector(".draft-fold").compareDocumentPosition(document.querySelector(".decide-bar")) & Node.DOCUMENT_POSITION_FOLLOWING, draft: document.querySelector(".draft-fold").innerText }));
+  assert.ok(before.first, "the draft comes before the choice buttons");
+  assert.match(before.draft, /Draft reply to Ben/);
+  assert.match(before.draft, /Deposit of 400 due on booking, refundable until 14 February\./);
+  assert.match(before.draft, /hall-quote\.txt/);
+  assert.match(before.draft, /Nothing leaves until you copy its link\./);
   await shot(ada.page, "05-draft");
-  await ada.page.getByRole("button", { name: /^A · Harbor Hall/ }).click();
+  await ada.page.getByRole("button", { name: /^Choose A · Harbor Hall/ }).click();
   await ada.page.getByRole("heading", { name: /Reply ready/ }).waitFor();
   const reply = await ada.page.evaluate(async () => (await window.__desk.desk.listItems()).find((i) => i.dir === "in").reply_out.payload);
   assert.equal(reply.choice, "a");
@@ -143,7 +159,7 @@ test("a received request: a quote that is not in the request blocks the choice u
   const h = await startHarness({ dist: DIST, respond: scripted });
   t.after(() => { mode.worker = "honest"; return h.close(); });
   const ada = await receive(h);
-  await ada.page.getByText("Draft from the assistant").waitFor({ timeout: 40000 });
+  await ada.page.getByText(/Draft reply to Ben/).waitFor({ timeout: 40000 });
   assert.match(await ada.page.locator("#stage").innerText(), /not in the request|not found|not part of/i);
   // The stop comes first: why choosing is paused, what is wrong, and the way out, with the buttons held back.
   await ada.page.getByText("Choosing is paused.").waitFor();
@@ -160,7 +176,7 @@ test("a received request: a quote that is not in the request blocks the choice u
   assert.ok(said.some((m) => /the checks found a problem: the quote is not in the request/.test(m)), said.join(" | "));
   assert.ok(!said.some((m) => /all checks passed|saved and checked/i.test(m)), "the assistant called a stopped draft fine");
   await ada.page.getByText("Draft needs a fix").first().waitFor();
-  assert.equal(await ada.page.getByRole("button", { name: /^A · Harbor Hall/ }).isDisabled(), true);
+  assert.equal(await ada.page.getByRole("button", { name: /^Choose A · Harbor Hall/ }).isDisabled(), true);
   // The desk refuses the choice by itself, whatever the page shows.
   const refused = await ada.page.evaluate(async () => { const id = (await window.__desk.desk.listItems()).find((i) => i.dir === "in").id; return window.__desk.desk.chooseOption(id, "a", window.__desk.ctx.PERSON, {}); });
   assert.equal(refused.ok, false);
@@ -168,8 +184,33 @@ test("a received request: a quote that is not in the request blocks the choice u
   assert.equal(await ada.page.evaluate(async () => (await window.__desk.desk.listItems()).find((i) => i.dir === "in").status), "accepted");
   await shot(ada.page, "06-blocked");
   await ada.page.getByRole("button", { name: "Remove the draft and decide without it" }).click();
-  await ada.page.getByRole("button", { name: /^A · Harbor Hall/ }).click();
+  await ada.page.getByRole("button", { name: /^Choose A · Harbor Hall/ }).click();
   await ada.page.getByRole("heading", { name: /Reply ready/ }).waitFor();
+});
+
+test("a received request: a stopped quote is mended in place with the request's own line, and then the choice opens", async (t) => {
+  mode.worker = "fabricate";
+  const h = await startHarness({ dist: DIST, respond: scripted });
+  t.after(() => { mode.worker = "honest"; return h.close(); });
+  const ada = await receive(h);
+  await ada.page.getByText(/Draft reply to Ben/).waitFor({ timeout: 40000 });
+  await ada.page.getByText("Choosing is paused.").waitFor();
+  assert.equal(await ada.page.getByRole("button", { name: /^Choose A · Harbor Hall/ }).isDisabled(), true);
+  // Three ways forward are next to the problem: the request's line, drop the quote, edit the text.
+  for (const name of ["Use hall-quote.txt's line", "Drop this quote", "Edit the draft text", "Remove the draft and decide without it"]) assert.equal(await ada.page.getByRole("button", { name }).count(), 1, name);
+  await ada.page.getByRole("button", { name: "Use hall-quote.txt's line" }).click();
+  await ada.page.getByText("Choosing is paused.").waitFor({ state: "detached" });
+  assert.equal(await ada.page.getByRole("button", { name: /^Choose A · Harbor Hall/ }).isDisabled(), false);
+  const now = await ada.page.evaluate(async () => { const i = (await window.__desk.desk.listItems()).find((x) => x.dir === "in"); return { status: i.status, quotes: i.draft.evidence.map((e) => e.text), by: i.draft.by, version: i.draft.version }; });
+  assert.deepEqual(now.quotes, ["Deposit of 400 due on booking, refundable until 14 February."]);
+  assert.equal(now.by, "human");
+  assert.equal(now.status, "accepted");
+  assert.deepEqual(await ada.page.evaluate(() => window.__desk.desk.verifyLedger()), { ok: true });
+  await ada.page.getByRole("button", { name: /^Choose A · Harbor Hall/ }).click();
+  await ada.page.getByRole("heading", { name: /Reply ready/ }).waitFor();
+  const reply = await ada.page.evaluate(async () => (await window.__desk.desk.listItems()).find((i) => i.dir === "in").reply_out.payload);
+  assert.equal(reply.choice, "a");
+  assert.deepEqual(reply.evidence.map((e) => e.text), ["Deposit of 400 due on booking, refundable until 14 February."]);
 });
 
 test("the page fits a phone, a tablet and a laptop without sideways scrolling", async (t) => {
@@ -183,7 +224,7 @@ test("the page fits a phone, a tablet and a laptop without sideways scrolling", 
     assert.ok(wide.page <= wide.window, `${width}px: the page is ${wide.page}px wide`);
     await ada.page.evaluate(() => window.scrollTo(0, 0));
     // The choice buttons are in the first screen, even on a small phone.
-    for (const name of [/^A · Harbor Hall/, /^B · Loft Studio/]) {
+    for (const name of [/^Choose A · Harbor Hall/, /^Choose B · Loft Studio/]) {
       const box = await ada.page.getByRole("button", { name }).boundingBox();
       assert.ok(box && box.y >= 0 && box.y + box.height <= height, `${width}x${height}: ${name} is not in the first screen (${JSON.stringify(box)})`);
     }
@@ -195,8 +236,7 @@ test("the page fits a phone, a tablet and a laptop without sideways scrolling", 
       });
       assert.ok(at.bar.height <= 70, `${width}x${height}: the bar is ${Math.round(at.bar.height)}px tall`);
       assert.ok(at.why.bottom <= at.bar.top, `${width}x${height}: the bar covers the recommendation's reason`);
-      if (height >= 800) assert.ok(at.second.bottom <= at.bar.top, `${width}x${height}: the bar covers the second choice`);
-      else assert.ok(at.title.top < at.bar.top - 10, `${width}x${height}: the second choice's title is not in the first screen`);
+      assert.ok(at.second.bottom <= at.bar.top, `${width}x${height}: the bar covers the second choice (it ends ${Math.round(at.second.bottom)}px, the bar starts ${Math.round(at.bar.top)}px)`);
     }
     if (height === 800) await shot(ada.page, `07-width-${width}`);
     else if (width === 360) await shot(ada.page, `07-width-${width}x${height}`);
@@ -216,7 +256,7 @@ test("'I can't decide yet' sends the card back, the other assistant remakes it, 
   assert.equal(item.view.pending_tag, null);
   assert.equal(item.view.extras.differences.a, "Books now and pays the deposit.");
   await shot(ada.page, "08-remade");
-  await ada.page.getByRole("button", { name: /^B · Loft Studio/ }).click();
+  await ada.page.getByRole("button", { name: /^Choose B · Loft Studio/ }).click();
   await ada.page.getByRole("heading", { name: /Reply ready/ }).waitFor();
   const m = await ada.page.evaluate(() => window.__desk.desk.metrics());
   assert.equal(m.reasks, 1);
@@ -256,7 +296,7 @@ test("with no key at all, a request can still be received, read, decided and ans
   const ada = await h.open("ada", { withKey: false });
   await ada.page.getByRole("button", { name: "Try an example request" }).click();
   assert.match(await ada.page.locator("#assistant-status").innerText(), /needs your AI provider key/i);
-  await ada.page.getByRole("button", { name: /^A · Harbor Hall/ }).click();
+  await ada.page.getByRole("button", { name: /^Choose A · Harbor Hall/ }).click();
   await ada.page.getByRole("heading", { name: /Reply ready/ }).waitFor();
   assert.equal(h.model.log.length, 0, "no model call was made");
 });

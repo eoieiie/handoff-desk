@@ -120,11 +120,13 @@ const ctx = {
   after() {},
   canEditDraft: (item) => ["new", "accepted"].includes(item.status),
   say(text) {
+    if (state.notice?.more) state.notice = null; // the made-up example's note has done its work once the person starts
     if (!globalThis.AssistantMount?.say(text)) toast("The assistant is not connected. Add a model key in the assistant's settings, or do it by hand.");
     else document.querySelector("#assistant")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   },
   /** Run a desk call for a person's click, tell them what happened, and redraw. */
   async act(fn, success, item) {
+    if (state.notice?.more) state.notice = null;
     try {
       const r = await fn();
       if (r && r.ok === false) toast(r.message ?? "That did not work.");
@@ -148,7 +150,7 @@ const ctx = {
     const r = await exampleIncoming({ owner: OWNER, peer, review: REVIEW, now: new Date(), tz: OWNER.tz, fromLocal: fromLocalInput });
     if (!r.ok) return toast(r.ask ?? "The example could not be made.");
     const opened = await desk.openLink(r.hash);
-    state.notice = { tone: "ok", text: `A made-up example from ${peer.name} is here. Try every step.` };
+    state.notice = { tone: "ok", text: `A made-up example from ${peer.name}.`, more: "Try every step." };
     state.tab = "inbox";
     if (opened.ok) ctx.select(opened.item.id);
   },

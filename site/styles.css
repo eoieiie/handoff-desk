@@ -72,6 +72,11 @@ input[type="radio"], input[type="checkbox"] { width: auto; min-height: 0; accent
 /* The card */
 .panel { display: grid; gap: 20px; padding: 28px; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); }
 .card-head { display: grid; gap: 8px; }
+.head-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.bar-note { font-size: 14px; }
+.mismatch-item { display: grid; gap: 6px; }
+.buttons.fix button { min-height: 34px; font-size: 14px; }
+.draft-fold .draft-text { margin-top: 6px; }
 .card-head h2, .panel > h2 { font: 700 26px/1.25 var(--serif); }
 .situation { font: 400 21px/1.45 var(--serif); }
 .chip { display: inline-flex; align-items: center; gap: 6px; width: fit-content; padding: 4px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 700; line-height: 1.2; }
@@ -121,7 +126,7 @@ input[type="radio"], input[type="checkbox"] { width: auto; min-height: 0; accent
 
 /* Deciding */
 /* The card is a column, so the bar with the choice buttons can stay in view while the rest is read. */
-.panel.card { display: flex; flex-direction: column; }
+.panel.card { display: flex; flex-direction: column; gap: 14px; }
 .decide-bar { position: sticky; bottom: 0; z-index: 4; display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--paper); box-shadow: 0 -8px 20px rgba(31, 36, 33, .1); }
 .decide-bar .stop { display: grid; gap: 10px; margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--bad-soft); color: #6e1f12; font-size: 14px; }
 .decide-bar.is-paused { position: static; box-shadow: none; }
@@ -209,9 +214,12 @@ body > dialog button { margin-right: 8px; }
   .rail { align-self: stretch; height: auto; }
 }
 @media (max-width: 820px) {
-  .top { position: static; flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 12px; }
-  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-  .actions button { min-height: 36px; }
+  /* On a phone the name and the main button share a row, and the other three share the next one. */
+  .top { position: static; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); align-items: center; gap: 6px; min-height: 0; padding: 8px 12px; }
+  .brand { grid-column: 1 / 4; }
+  .actions { display: contents; }
+  .actions button { grid-column: span 2; min-height: 36px; padding: 0 6px; font-size: 14px; }
+  .actions button:first-child { grid-column: 4 / 7; }
   .actions button.ghost { border-color: var(--line); }
   .layout { grid-template-columns: minmax(0, 1fr); }
   .stage { order: 1; padding: 12px 12px 32px; }
@@ -219,19 +227,19 @@ body > dialog button { margin-right: 8px; }
   .notice button.link { flex: none; }
   .rail { order: 2; position: static; height: auto; border-top: 1px solid var(--line); border-right: 0; }
   .assistant { order: 3; grid-column: 1; }
-  .panel { gap: 12px; padding: 14px; }
+  .panel, .panel.card { gap: 12px; padding: 14px; }
   .wide-only { display: none; }
   .card-head { gap: 6px; }
   .card-head h2, .panel > h2 { font-size: 21px; }
   .situation { font-size: 17px; }
-  .option { grid-template-columns: 24px minmax(0, 1fr); gap: 10px; padding: 12px; }
-  .option.chosen { padding: 11px; }
+  .option { grid-template-columns: 24px minmax(0, 1fr); gap: 10px; padding: 10px 12px; }
+  .option.chosen { padding: 9px 11px; }
   .letter { width: 24px; height: 24px; font-size: 12px; }
   .two { grid-template-columns: 1fr; }
   .mismatch { grid-template-columns: 1fr; }
   .decide-bar { gap: 8px; padding: 6px 8px; border-radius: 10px; }
   .choices { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .choice { min-height: 44px; padding: 0 10px; font-size: 14px; }
+  .choice { min-height: 44px; padding: 0 10px; font-size: 14px; line-height: 1.2; }
   .optrow { grid-template-columns: auto auto minmax(0, 1fr); } .optrow > input[type="text"]:last-child { grid-column: 1 / -1; }
   .linkbox { grid-template-columns: 1fr 1fr; } .linkbox input { grid-column: 1 / -1; }
   .ledger li { grid-template-columns: 1fr; } .ledger li > .muted { grid-column: 1; }
