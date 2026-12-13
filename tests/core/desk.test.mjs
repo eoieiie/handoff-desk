@@ -524,6 +524,36 @@ test("APPR-04b what the person did is recorded: a saved file is not called a cop
   assert.equal((await w.ada.getItem(opened.item.id)).reply_out.how, "link");
 });
 
+test("EVID-02g a reply the checks stopped is replaced by the replier's corrected reply", async () => {
+  const { encodeHandoff } = await import("../../src/core/link.mjs");
+  const invented = { kind: "quote", source: "reference:notes.md", text: "The hall's owner confirmed in writing that the deposit is waived." };
+  const w = await world();
+  const { id } = await sendRequest(w);
+  await w.ada.accept(id, Ada);
+  await w.ada.saveDraft(id, goodDraft());
+  await w.ada.chooseOption(id, "a", Ada);
+  await w.ada.releaseReply(id, Ada);
+  const first = (await w.ada.getItem(id)).reply_out.payload;
+  // The link is changed on the way: the sender's desk finds nothing it can check, and does not call it answered.
+  const stopped = await w.ben.openLink((await encodeHandoff({ ...first, evidence: [invented] })).hash);
+  assert.equal(stopped.ok, true, JSON.stringify(stopped));
+  assert.equal(stopped.flagged, true);
+  assert.equal((await w.ben.getItem(id)).status, "sent");
+  // A second link for the same reply is not taken as a new answer.
+  assert.equal((await w.ben.openLink((await encodeHandoff({ ...first })).hash)).reason, "already_answered");
+  // The replier corrects the reply (a new one that replaces it); the sender's desk takes that one.
+  assert.equal((await w.ada.startCorrection(id, Ada)).ok, true);
+  assert.equal((await w.ada.chooseOption(id, "a", Ada)).ok, true);
+  const corrected = (await w.ada.getItem(id)).reply_out.payload;
+  assert.equal(corrected.supersedes, first.id);
+  const second = await w.ben.openLink((await encodeHandoff({ ...corrected })).hash);
+  assert.equal(second.ok, true, JSON.stringify(second));
+  assert.equal(second.flagged, false);
+  const after = await w.ben.getItem(id);
+  assert.equal(after.status, "done");
+  assert.equal(after.reply_in.flagged, false);
+});
+
 test("EVID-02f a reference the sender keeps cannot make a reply count as answered; only a quote this desk checked does", async () => {
   const { encodeHandoff } = await import("../../src/core/link.mjs");
   const real = { kind: "quote", source: "attachment:hall-quote.txt", text: "Deposit of 400 due on booking, refundable until 14 February." };
