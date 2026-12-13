@@ -45,6 +45,9 @@ test("two desks: a request goes out, is decided, and the answer comes back", asy
     step(`staged ${outgoingId}`);
     await ada.page.getByRole("heading", { name: "Read it, then approve" }).waitFor();
     assert.match(await ada.page.locator("#stage").innerText(), /Needs your approval/);
+    // While it waits, the assistant's line says so, and the model is named once, the same way before and after its first answer.
+    await until(async () => /waits for your approval/.test(await ada.page.locator("#ns-msgs").innerText()), { what: "the assistant's line about the queue" });
+    assert.equal((await ada.page.locator("#agent-app .ns-llmbadge").innerText()).trim(), "Model: example-model");
     const gate = await ada.page.evaluate(async (id) => { try { await window.__desk.desk.getOutgoingLink(id); return "leaked"; } catch (e) { return String(e.message); } }, outgoingId);
     assert.match(gate, /before a person approves/i);
     await shot(ada.page, "02-staged");
@@ -55,7 +58,11 @@ test("two desks: a request goes out, is decided, and the answer comes back", asy
     await ada.page.getByRole("button", { name: "Approve" }).click();
     link = await until(async () => { const v = await ada.page.locator("input[aria-label='Request link']").inputValue().catch(() => ""); return v.startsWith("http") ? v : ""; }, { what: "the link" });
     assert.match(link, /^http:\/\/localhost:4732\/#h=v1\./);
+    // The chat line follows the request: approved, but not passed on yet.
+    await until(async () => /Approved\. It has not been passed on to Ben yet\./.test(await ada.page.locator("#ns-msgs").innerText()), { what: "the chat line after approval" });
+    assert.ok(!/waits for your approval/.test(await ada.page.locator("#ns-msgs").innerText()), "the chat still says the request waits for approval");
     await ada.page.getByRole("button", { name: "Copy link" }).click();
+    await until(async () => /Passed on to Ben\. Waiting for the answer\./.test(await ada.page.locator("#ns-msgs").innerText()), { what: "the chat line after the link was passed on" });
   });
 
   await t.test("Ben opens the link and sees the card", async () => {
@@ -85,6 +92,12 @@ test("two desks: a request goes out, is decided, and the answer comes back", asy
     await ada.page.goto(reply);
     await ada.page.waitForSelector("html[data-ready='true']");
     await ada.page.getByText(/chose Harbor Hall/).first().waitFor();
+    // The chat no longer talks about a queue the request has left. It says the answer arrived, like the card does.
+    await until(async () => /Ben's answer has arrived\./.test(await ada.page.locator("#ns-msgs").innerText()), { what: "the chat line after the answer" });
+    const talk = await ada.page.locator("#ns-msgs").innerText();
+    assert.ok(!/waits for your approval|Waiting for the answer/.test(talk), "the chat still describes an earlier state");
+    assert.equal((await ada.page.locator("#agent-app .ns-llmbadge").innerText()).trim(), "Model: example-model");
+    await ada.page.locator("#toast").waitFor({ state: "hidden", timeout: 8000 }).catch(() => {});
     await shot(ada.page, "04-answered");
   });
 
@@ -135,6 +148,17 @@ test("a received request: a quote that is not in the request blocks the choice u
   // The stop comes first: why choosing is paused, what is wrong, and the way out, with the buttons held back.
   await ada.page.getByText("Choosing is paused.").waitFor();
   assert.match(await ada.page.locator(".decide-bar .stop").innerText(), /quote in the draft is not in the request/i);
+  // The problem quote and the line of the material that says the most like it are side by side, above the options.
+  const pair = ada.page.locator(".decide-bar .mismatch").first();
+  assert.match(await pair.locator(".side.bad").innerText(), /Deposit of 900 due on booking, refundable until 2 February\./);
+  assert.match(await pair.locator(".side").nth(1).innerText(), /hall-quote\.txt says[\s\S]*Deposit of 400 due on booking, refundable until 14 February\./);
+  const boxes = await ada.page.evaluate(() => ({ stop: document.querySelector(".decide-bar").getBoundingClientRect().top, options: document.querySelector(".options").getBoundingClientRect().top, position: getComputedStyle(document.querySelector(".decide-bar")).position }));
+  assert.ok(boxes.stop < boxes.options, "the stop comes before the options");
+  assert.equal(boxes.position, "static", "a paused bar stays in the page and covers nothing");
+  // The assistant says what the checks found. It does not say everything is fine.
+  const said = await ada.page.locator("#ns-msgs .ns-msg.bot").allInnerTexts();
+  assert.ok(said.some((m) => /the checks found a problem: the quote is not in the request/.test(m)), said.join(" | "));
+  assert.ok(!said.some((m) => /all checks passed|saved and checked/i.test(m)), "the assistant called a stopped draft fine");
   await ada.page.getByText("Draft needs a fix").first().waitFor();
   assert.equal(await ada.page.getByRole("button", { name: /^A · Harbor Hall/ }).isDisabled(), true);
   // The desk refuses the choice by itself, whatever the page shows.
@@ -157,12 +181,25 @@ test("the page fits a phone, a tablet and a laptop without sideways scrolling", 
     await ada.page.getByRole("heading", { name: /Example: pick a venue/ }).waitFor();
     const wide = await ada.page.evaluate(() => ({ page: document.documentElement.scrollWidth, window: window.innerWidth }));
     assert.ok(wide.page <= wide.window, `${width}px: the page is ${wide.page}px wide`);
+    await ada.page.evaluate(() => window.scrollTo(0, 0));
     // The choice buttons are in the first screen, even on a small phone.
     for (const name of [/^A · Harbor Hall/, /^B · Loft Studio/]) {
       const box = await ada.page.getByRole("button", { name }).boundingBox();
       assert.ok(box && box.y >= 0 && box.y + box.height <= height, `${width}x${height}: ${name} is not in the first screen (${JSON.stringify(box)})`);
     }
+    if (width === 360) {
+      // The bar is only as tall as its buttons, and it covers neither the recommendation's reason nor, on the taller phone, the second choice.
+      const at = await ada.page.evaluate(() => {
+        const top = (sel, i = 0) => document.querySelectorAll(sel)[i].getBoundingClientRect();
+        return { bar: top(".decide-bar"), why: top(".option.rec .option-why"), second: top(".option", 1), title: top(".option .option-title", 1) };
+      });
+      assert.ok(at.bar.height <= 70, `${width}x${height}: the bar is ${Math.round(at.bar.height)}px tall`);
+      assert.ok(at.why.bottom <= at.bar.top, `${width}x${height}: the bar covers the recommendation's reason`);
+      if (height >= 800) assert.ok(at.second.bottom <= at.bar.top, `${width}x${height}: the bar covers the second choice`);
+      else assert.ok(at.title.top < at.bar.top - 10, `${width}x${height}: the second choice's title is not in the first screen`);
+    }
     if (height === 800) await shot(ada.page, `07-width-${width}`);
+    else if (width === 360) await shot(ada.page, `07-width-${width}x${height}`);
     await ada.ctx.close();
   }
 });

@@ -67,7 +67,11 @@ export function scripted(body) {
     if (m) {
       if (!did("worker")) return call("worker", { request: m[1] });
       if (!did("verifier")) return call("verifier", { request: m[1] });
-      return say("The draft is saved and checked. Look at the deposit first.");
+      // It says what the checks found, in the words the worker passed up, not that everything is fine.
+      const found = /Checks: (.+?)\. Look/.exec(results.find((r) => r.name === "worker")?.content ?? "")?.[1] ?? "no result";
+      return say(found === "all checks passed"
+        ? "The draft is saved and all checks passed. Look at the deposit first."
+        : `The draft is saved, but the checks found a problem: ${found}. Choosing stays paused until you fix or remove the draft.`);
     }
     return say("I can prepare an answer or write a request. I never decide.");
   }
@@ -79,7 +83,7 @@ export function scripted(body) {
     const quotes = mode.worker === "fabricate" ? FABRICATED : EXAMPLE_QUOTES;
     if (mode.worker === "honest" && !did("website_check_draft")) return call("website_check_draft", { id, text: draft, evidence: quotes });
     if (!did("website_save_draft")) return call("website_save_draft", { id, text: draft, evidence: quotes });
-    return say("Saved. Look at the deposit first.");
+    return say(`Saved. Checks: ${last("website_save_draft").summary ?? "no result"}. Look at the deposit first.`);
   }
   // The agent that checks the draft.
   if (/You check a saved draft against what one request/.test(system)) {
