@@ -228,6 +228,64 @@ test("a received request: a stopped quote is mended in place with the request's 
   assert.deepEqual(reply.evidence.map((e) => e.text), ["Deposit of 400 EUR due on booking, refundable until 14 February."]);
 });
 
+test("a received request: a made-up passage in the draft's text, beside true listed quotes, stops the choice and is mended in place (EVID-02h)", async (t) => {
+  mode.worker = "fabricate_text";
+  const h = await startHarness({ dist: DIST, respond: scripted });
+  t.after(() => { mode.worker = "honest"; return h.close(); });
+  const ada = await receive(h);
+  await ada.page.getByText(/Draft reply to Ben/).waitFor({ timeout: 40000 });
+  await ada.page.getByText("Choosing is paused.").waitFor();
+  assert.match(await ada.page.locator("#stage").innerText(), /2 of 2 quotes are in the request/, "the listed quotes are true");
+  assert.match(await ada.page.locator(".decide-bar .stop").innerText(), /passage in quotation marks in the text is not in the request/i);
+  assert.equal(await ada.page.getByRole("button", { name: /^Choose A · Harbor Hall/ }).isDisabled(), true);
+  const pair = ada.page.locator(".decide-bar .mismatch").first();
+  assert.match(await pair.locator(".side.bad").innerText(), /Deposit of 900 EUR due on booking, refundable until 2 February\./);
+  assert.match(await pair.locator(".side").nth(1).innerText(), /hall-quote\.txt says[\s\S]*Deposit of 400 EUR due on booking, refundable until 14 February\./);
+  await shot(ada.page, "06b-blocked-text");
+  // The assistant says what the checks found, in the words of the check, and the desk refuses by itself.
+  const said = await ada.page.locator("#ns-msgs .ns-msg.bot").allInnerTexts();
+  assert.ok(said.some((m) => /the checks found a problem: a quote in the text is not in the request/.test(m)), said.join(" | "));
+  const refused = await ada.page.evaluate(async () => { const id = (await window.__desk.desk.listItems()).find((i) => i.dir === "in").id; return window.__desk.desk.chooseOption(id, "a", window.__desk.ctx.PERSON, {}); });
+  assert.equal(refused.reason, "locked");
+  // One tap puts the request's own line inside the person's quotation marks, and the choice opens.
+  await ada.page.getByRole("button", { name: "Use hall-quote.txt's line" }).click();
+  await ada.page.getByText("Choosing is paused.").waitFor({ state: "detached" });
+  const now = await ada.page.evaluate(async () => { const i = (await window.__desk.desk.listItems()).find((x) => x.dir === "in"); return { text: i.draft.text, by: i.draft.by, status: i.status }; });
+  assert.equal(now.text, 'The hall wrote: "Deposit of 400 EUR due on booking, refundable until 14 February." so choice A fits.');
+  assert.equal(now.by, "human");
+  assert.equal(now.status, "accepted");
+  await ada.page.getByRole("button", { name: /^Choose A · Harbor Hall/ }).click();
+  await ada.page.getByRole("heading", { name: /Reply ready/ }).waitFor();
+  const reply = await ada.page.evaluate(async () => (await window.__desk.desk.listItems()).find((i) => i.dir === "in").reply_out.payload);
+  assert.ok(reply.result.includes("14 February") && !reply.result.includes("900 EUR"), reply.result);
+});
+
+test("a received request: a personal word that is only inside a quote asks for a written reason before the reply is made (PRIV-03i)", async (t) => {
+  mode.worker = "private_quote";
+  const h = await startHarness({ dist: DIST, respond: scripted });
+  t.after(() => { mode.worker = "honest"; return h.close(); });
+  const ada = await h.open("ada");
+  await ada.page.evaluate(async () => window.__desk.desk.setSettings({ private_words: ["Hanna Berg"], references: [{ name: "home-notes.txt", text: "Backup venue: Hanna Berg's flat at Elm Street 4, free on 12 March." }] }, window.__desk.ctx.PERSON));
+  await ada.page.getByRole("button", { name: "Try an example request" }).click();
+  await ada.page.getByRole("button", { name: "Get help preparing" }).click();
+  await ada.page.getByText(/Draft reply to Ben/).waitFor({ timeout: 40000 });
+  await ada.page.getByText(/Checked by the second assistant/).waitFor();
+  assert.match(await ada.page.locator("#stage").innerText(), /2 of 2 quotes are in the request/, "both quotes are true");
+  assert.match(await ada.page.locator("#stage").innerText(), /1 personal detail in the draft, some in a quote/);
+  assert.match(await ada.page.locator(".draft-fold").innerText(), /It holds a personal detail/);
+  // The first choice is held until the person says why; nothing was made from the draft.
+  await ada.page.getByRole("button", { name: /^Choose A · Harbor Hall/ }).click();
+  const why = ada.page.getByLabel("Why send it anyway");
+  await why.waitFor({ state: "visible" });
+  assert.equal(await ada.page.evaluate(async () => (await window.__desk.desk.listItems()).find((i) => i.dir === "in").status), "accepted");
+  await why.fill("Hanna agreed to be named");
+  await ada.page.getByRole("button", { name: /^Choose A · Harbor Hall/ }).click();
+  await ada.page.getByRole("heading", { name: /Reply ready/ }).waitFor();
+  const kept = await ada.page.evaluate(async () => ({ reply: (await window.__desk.desk.listItems()).find((i) => i.dir === "in").reply_out.payload, log: await window.__desk.desk.ledger() }));
+  assert.equal(kept.reply.evidence.length, 2);
+  assert.ok(kept.log.some((e) => e.type === "override" && e.data.why === "Hanna agreed to be named"));
+});
+
 test("the page fits a phone, a tablet and a laptop without sideways scrolling", async (t) => {
   const h = await startHarness({ dist: DIST, respond: scripted });
   t.after(() => h.close());

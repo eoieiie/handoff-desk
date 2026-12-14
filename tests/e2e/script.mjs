@@ -33,8 +33,10 @@ export const EXAMPLE_QUOTES = [
   { kind: "quote", source: "attachment:loft-note.txt", text: "No deposit has been stated yet." },
 ];
 
-/** "honest": the worker checks its quotes first. "fabricate": it saves a quote that is not in the request. */
+/** "honest": the worker checks its quotes first. "fabricate": it saves a quote that is not in the request. "fabricate_text": its listed quotes are true, and its text puts a made-up passage in quotation marks. */
 export const mode = { worker: "honest", verifier: "right" };
+/** "private_quote": the second listed quote is from the owner's own notes and holds a word the owner marked as personal. */
+export const PRIVATE_QUOTE = { kind: "quote", source: "reference:home-notes.txt", text: "Backup venue: Hanna Berg's flat at Elm Street 4, free on 12 March." };
 export const FABRICATED = [{ kind: "quote", source: "attachment:hall-quote.txt", text: "Deposit of 900 EUR due on booking, refundable until 2 February." }];
 
 export function scripted(body) {
@@ -79,8 +81,10 @@ export function scripted(body) {
   if (/You write the draft answer to one request/.test(system)) {
     const id = /\b(r_[a-z0-9]+)\b/.exec(user)?.[1] ?? "";
     if (!did("website_read_request")) return call("website_read_request", { id });
-    const draft = "The hall is the only venue with a stated deposit and refund date, so choice A fits.";
-    const quotes = mode.worker === "fabricate" ? FABRICATED : EXAMPLE_QUOTES;
+    const draft = mode.worker === "fabricate_text"
+      ? 'The hall wrote: "Deposit of 900 EUR due on booking, refundable until 2 February." so choice A fits.'
+      : "The hall is the only venue with a stated deposit and refund date, so choice A fits.";
+    const quotes = mode.worker === "fabricate" ? FABRICATED : mode.worker === "private_quote" ? [EXAMPLE_QUOTES[0], PRIVATE_QUOTE] : EXAMPLE_QUOTES;
     if (mode.worker === "honest" && !did("website_check_draft")) return call("website_check_draft", { id, text: draft, evidence: quotes });
     if (!did("website_save_draft")) return call("website_save_draft", { id, text: draft, evidence: quotes });
     return say(`Saved. Checks: ${last("website_save_draft").summary ?? "no result"}. Look at the deposit first.`);

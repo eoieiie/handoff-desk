@@ -622,3 +622,49 @@ test("EVID-02f a reference the sender keeps cannot make a reply count as answere
   const odd = await arrive({ evidence: [null, real] });
   assert.ok(["sent", "done"].includes(odd.item.status));
 });
+
+// ---- the send check reads what travels in the quotes, and the quotes in the sentence (12/14, judge 5 gaps) ----
+
+test("EVID-02h a passage in quotation marks in the draft's text must be in the request, even when the listed quotes are true", async () => {
+  const w = await world();
+  const { id } = await sendRequest(w);
+  await w.ada.accept(id, Ada);
+  // One true quote in the list, and a made-up one in the sentence the person reads and Ben receives.
+  const madeUp = 'The hall wrote: "Full refund at any time, no questions asked, until the day of the event." Book it.';
+  await w.ada.saveDraft(id, goodDraft({ text: madeUp }));
+  const saved = await w.ada.getItem(id);
+  assert.equal(w.ada._checks(saved).evidence.canComplete, true, "the listed quote is true");
+  const stopped = await w.ada.chooseOption(id, "a", Ada);
+  assert.equal(stopped.ok, false, "a made-up quote in the text was approved");
+  assert.equal(stopped.reason, "locked");
+  assert.equal((await w.ada.getItem(id)).status, "accepted");
+  assert.equal((await w.ada.getItem(id)).reply_out ?? null, null, "a reply was made from a stopped draft");
+  // The request's own words in quotation marks pass, and so do short labels and the card's own words.
+  await w.ada.editDraft(id, { text: 'Its quote says "Deposit of 400 due on booking, refundable until 14 February." Choose "Harbor Hall" ("Pick a venue for the March offsite").' }, Ada);
+  const ok = await w.ada.chooseOption(id, "a", Ada);
+  assert.equal(ok.ok, true, JSON.stringify(ok.checks?.textQuotes));
+  assert.ok(!ok.item.reply_out.payload.result.includes("Full refund"), "the made-up quote went out");
+});
+
+test("PRIV-03i a personal detail that is only inside a quote leaves the desk only with a written reason", async () => {
+  const w = await world();
+  await w.ada.setSettings({ private_words: ["Hanna Berg"], references: [{ name: "home-notes.txt", text: "Backup venue: Hanna Berg's flat at Elm Street 4, free on 12 March." }] }, Ada);
+  const { id } = await sendRequest(w);
+  await w.ada.accept(id, Ada);
+  const note = { kind: "quote", source: "reference:home-notes.txt", text: "Backup venue: Hanna Berg's flat at Elm Street 4, free on 12 March." };
+  await w.ada.saveDraft(id, goodDraft({ evidence: [goodDraft().evidence[0], note] }));
+  const stopped = await w.ada.chooseOption(id, "a", Ada);
+  assert.equal(stopped.ok, false, "a personal word inside a quote went out without a reason");
+  assert.equal(stopped.reason, "warnings");
+  assert.equal((await w.ada.getItem(id)).reply_out ?? null, null);
+  // With the quote taken out, nothing is left to explain.
+  await w.ada.editDraft(id, { evidence: [goodDraft().evidence[0]] }, Ada);
+  const clean = await w.ada.chooseOption(id, "a", Ada);
+  assert.equal(clean.ok, true);
+  await w.ada.undoReply(id, Ada);
+  // With a reason it goes, and the reason is in the log beside the count of what was found.
+  await w.ada.editDraft(id, { evidence: [goodDraft().evidence[0], note] }, Ada);
+  const sent = await w.ada.chooseOption(id, "a", Ada, { override_reason: "Hanna agreed to be named" });
+  assert.equal(sent.ok, true);
+  assert.ok((await w.ada.ledger()).some((e) => e.type === "override" && e.data.why === "Hanna agreed to be named" && e.data.warnings === 1));
+});

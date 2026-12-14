@@ -33,7 +33,8 @@ const clip = (s, n) => (String(s ?? "").length > n ? String(s).slice(0, n) : Str
 const describeChecks = (checks) => ({
   summary: summarizeChecks(checks),
   quotes: checks.evidence.items.map((e) => ({ text: clip(e.text, 80), ok: e.ok, reason: e.ok ? undefined : e.reason, source: e.source, closest_line: e.closest?.line ? clip(e.closest.line, 160) : undefined })),
-  personal_details: checks.privacy.map((p) => p.label),
+  quotes_in_text: checks.textQuotes.items.filter((x) => !x.ok).map((x) => ({ text: clip(x.text, 80), reason: x.reason, closest_line: x.closest?.line ? clip(x.closest.line, 160) : undefined })),
+  personal_details: [...checks.privacy.map((p) => p.label), ...checks.quotePrivacy.map((p) => `${p.label} in quote ${p.quote + 1}`)],
   inner_voice: checks.inner.map((x) => x.text),
   completion_claims: checks.claims.map((x) => x.text),
 });
@@ -93,7 +94,7 @@ class SiteActions {
   static checkDraft() {
     return {
       name: "check_draft",
-      description: "Check a draft before you save it. The check is code, not a model: it finds personal details, lines that sound like an agent talking to itself, claims that work is finished, and quotes that are not in the request or its attachments. Changes nothing. Fix what it reports, then save the draft.",
+      description: "Check a draft before you save it. The check is code, not a model: it finds personal details (in the text and in the quotes), lines that sound like an agent talking to itself, claims that work is finished, and quotes that are not in the request or its attachments, whether they are listed as evidence or put in quotation marks in the text. Changes nothing. Fix what it reports, then save the draft.",
       effect: "read",
       inputSchema: { type: "object", additionalProperties: false, required: ["id", "text"], properties: { id: ID, text: { type: "string", maxLength: 4000, description: "The draft answer." }, evidence: EVIDENCE } },
       execute: async ({ id, text, evidence }) => {

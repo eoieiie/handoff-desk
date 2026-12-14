@@ -125,8 +125,11 @@ function checklist(ctx, item, checks) {
   if (!checks) add(null, "No draft yet. You can decide without one.");
   else {
     const ev = checks.evidence;
-    add(!checks.locked, ev.items.length ? `${ev.okCount} of ${ev.items.length} quotes are in the request.` : "The draft has no evidence yet.");
-    add(checks.privacy.length === 0, checks.privacy.length ? `${plural(checks.privacy.length, "personal detail")} in the draft.` : "No personal details.");
+    const said = checks.textQuotes?.items ?? [];
+    const personal = checks.privacy.length + (checks.quotePrivacy?.length ?? 0);
+    add(!checks.locked || ev.canComplete, ev.items.length ? `${ev.okCount} of ${ev.items.length} quotes are in the request.` : "The draft has no evidence yet.");
+    if (said.length) add(checks.textQuotes.badCount === 0, `${checks.textQuotes.okCount} of ${said.length} ${said.length === 1 ? "passage" : "passages"} in quotation marks in the text ${said.length === 1 ? "is" : "are"} in the request.`);
+    add(personal === 0, personal ? `${plural(personal, "personal detail")} in the draft${checks.quotePrivacy?.length ? ", some in a quote" : ""}.` : "No personal details.");
     add(checks.inner.length === 0, checks.inner.length ? `${plural(checks.inner.length, "line")} that sound like the assistant talking to itself.` : "No stray thoughts.");
     add(checks.claims.length === 0, checks.claims.length ? `${plural(checks.claims.length, "claim")} that work is finished.` : "No claim that work is finished.");
   }
@@ -159,8 +162,11 @@ function draftBlock(ctx, item, checks) {
     h("p", { class: "muted" }, checks.locked ? "Choosing is paused until its quotes match the request." : "This goes back with your choice."),
     h("p", { class: "draft-text" }, d.text || "(no text)"),
     d.review_hint ? h("p", { class: "muted" }, `Look at first: ${d.review_hint}`) : null,
-    h("ul", { class: "quotes" }, checks.evidence.items.map((e) => h("li", { class: e.ok ? "ok" : "bad" }, h("i", { "aria-hidden": "true" }, e.ok ? "✓" : "!"),
-      h("q", {}, clip(e.text, 160)), h("span", { class: "muted" }, e.ok ? ` from ${e.source === "request" ? "the request" : e.source.replace("attachment:", "")}` : ` ${evidenceReasonText[e.reason] ?? "Not found."}`)))),
+    h("ul", { class: "quotes" }, checks.evidence.items.map((e, i) => {
+      const personal = (checks.quotePrivacy ?? []).some((f) => f.quote === i);
+      return h("li", { class: e.ok && !personal ? "ok" : "bad" }, h("i", { "aria-hidden": "true" }, e.ok && !personal ? "✓" : "!"),
+        h("q", {}, clip(e.text, 160)), h("span", { class: "muted" }, (e.ok ? ` from ${e.source === "request" ? "the request" : e.source.replace("attachment:", "")}` : ` ${evidenceReasonText[e.reason] ?? "Not found."}`) + (personal ? " It holds a personal detail." : "")));
+    }), (checks.textQuotes?.items ?? []).filter((x) => !x.ok).map((x) => h("li", { class: "bad" }, h("i", { "aria-hidden": "true" }, "!"), h("q", {}, clip(x.text, 160)), h("span", { class: "muted" }, " In the text, and not in the request.")))),
     item.verification ? h("ul", { class: "coverage" }, item.verification.items.map((x) => h("li", { class: x.status }, h("b", {}, { done: "Covered", partial: "Partly", not_done: "Not covered" }[x.status]), ` ${x.ask}`, x.note ? h("span", { class: "muted" }, ` ${x.note}`) : null))) : null,
     ctx.canEditDraft(item) ? draftEditor(ctx, item) : null);
 }
@@ -211,7 +217,7 @@ function mismatch(e, fix) {
     h("div", { class: "mismatch" }, h("div", { class: "side bad" }, h("small", {}, "The draft quotes"), h("q", {}, clip(e.text, 200))), h("div", { class: "side" }, right)),
     // The way forward in front is the one that keeps the quote true: the request's own line. With no close line, dropping the quote is the only way.
     fix ? h("div", { class: "buttons fix" },
-      e.closest ? btn(`Use ${e.closest.source === "request" ? "the request's" : `${sourceName(e.closest.source)}'s`} line`, { class: "primary", onClick: fix.use }) : btn("Drop this quote", { class: "primary", onClick: fix.drop })) : null);
+      e.closest ? btn(`Use ${e.closest.source === "request" ? "the request's" : `${sourceName(e.closest.source)}'s`} line`, { class: "primary", onClick: fix.use }) : btn(fix.dropLabel ?? "Drop this quote", { class: "primary", onClick: fix.drop })) : null);
 }
 
 /**
@@ -233,6 +239,7 @@ function decideBar(ctx, item, checks) {
   const pending = Boolean(item.view.pending_tag);
   const locked = Boolean(checks?.locked);
   const stopped = (checks?.evidence.items ?? []).filter((e) => !e.ok);
+  const said = (checks?.textQuotes?.items ?? []).filter((x) => !x.ok);
   const bad = checks?.evidence.badCount ?? 0;
   const editable = ctx.canEditDraft(item);
   const remove = editable ? btn("Remove the draft and decide without it", { class: "link", onClick: () => ctx.act(() => ctx.desk.editDraft(item.id, { text: "", evidence: [] }, ctx.PERSON), "Draft removed. You can decide without it.") }) : null;
@@ -249,11 +256,19 @@ function decideBar(ctx, item, checks) {
   };
   const dropStopped = editable && stopped.some((e) => e.closest)
     ? btn(stopped.length === 1 ? "Drop this quote" : `Drop the ${stopped.length} stopped quotes`, { class: "link", onClick: () => changeQuotes((list) => list.filter((_, k) => checks.evidence.items[k]?.ok), "The stopped quotes are dropped from the draft.") }) : null;
+  // A passage in quotation marks in the text is set right in the text itself: the request's line in its place, or the person's own edit.
+  const editInPlace = () => { const box = document.querySelector('textarea[aria-label="Edit the draft"]'); box?.scrollIntoView({ block: "center" }); box?.focus(); };
+  const saidFixFor = (x) => (editable ? {
+    use: () => ctx.act(() => ctx.desk.editDraft(item.id, { text: item.draft.text.replace(x.raw, () => x.raw.replace(x.text, () => x.closest.line)) }, ctx.PERSON), "The text now quotes what the request says."),
+    drop: editInPlace, dropLabel: "Edit the draft text",
+  } : null);
   const others = [dropStopped, editText, remove].filter(Boolean);
   const stop = locked
     ? h("div", { class: "stop", role: "status" },
-      h("p", {}, h("b", {}, "Choosing is paused. "), checks.evidence.items.length === 0 ? "The draft has no evidence yet. " : `${bad === 1 ? "A quote" : `${bad} quotes`} in the draft ${bad === 1 ? "is" : "are"} not in the request. `),
-      stopped.length ? h("div", { class: "mismatches" }, stopped.slice(0, 3).map((e) => mismatch(e, fixFor(e)))) : null,
+      h("p", {}, h("b", {}, "Choosing is paused. "), checks.evidence.items.length === 0 ? "The draft has no evidence yet. " : "",
+        bad ? `${bad === 1 ? "A quote" : `${bad} quotes`} in the draft ${bad === 1 ? "is" : "are"} not in the request. ` : "",
+        said.length ? `${said.length === 1 ? "A passage" : `${said.length} passages`} in quotation marks in the text ${said.length === 1 ? "is" : "are"} not in the request. ` : ""),
+      stopped.length || said.length ? h("div", { class: "mismatches" }, [...stopped.map((e) => mismatch(e, fixFor(e))), ...said.map((x) => mismatch(x, saidFixFor(x)))].slice(0, 3)) : null,
       others.length ? h("details", { class: "fold small other" }, h("summary", {}, "Other ways forward"), h("div", { class: "buttons" }, others)) : null)
     : pending ? h("p", { class: "stop", role: "status" }, h("b", {}, "Choosing is paused. "), "The card is being remade. The assistant adds the missing part, or add it yourself below.") : null;
   return [
