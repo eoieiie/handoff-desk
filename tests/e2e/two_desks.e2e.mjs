@@ -61,7 +61,7 @@ test("two desks: a request goes out, is decided, and the answer comes back", asy
   await t.test("Ada approves and copies the link", async () => {
     await ada.page.getByRole("button", { name: "Approve" }).click();
     link = await until(async () => { const v = await ada.page.locator("input[aria-label='Request link']").inputValue().catch(() => ""); return v.startsWith("http") ? v : ""; }, { what: "the link" });
-    assert.match(link, /^http:\/\/localhost:4732\/#h=v1\./);
+    assert.ok(link.startsWith(`${h.urls.ben}#h=v1.`), `the link opens Ben's desk: ${link.slice(0, 60)}`);
     // The chat line follows the request: approved, but not passed on yet.
     await until(async () => /Approved\. The link has not been copied for Ben yet\./.test(await ada.page.locator("#ns-msgs").innerText()), { what: "the chat line after approval" });
     assert.ok(!/waits for your approval/.test(await ada.page.locator("#ns-msgs").innerText()), "the chat still says the request waits for approval");
@@ -277,6 +277,22 @@ test("'I can't decide yet' sends the card back, the other assistant remakes it, 
   const m = await ada.page.evaluate(() => window.__desk.desk.metrics());
   assert.equal(m.reasks, 1);
   assert.equal(m.one_go, 0);
+});
+
+test("a checker that reaches for the check tool first is told which tool the card needs, and the card is remade", async (t) => {
+  mode.verifier = "wrong_first";
+  t.after(() => { mode.verifier = "right"; });
+  const h = await startHarness({ dist: DIST, respond: scripted });
+  t.after(() => h.close());
+  const ada = await h.open("ada");
+  await ada.page.getByRole("button", { name: "Try an example request" }).click();
+  await ada.page.getByText("I can't decide yet").click();
+  await ada.page.getByRole("button", { name: "The choices look the same" }).click();
+  await ada.page.getByText("How it differs: Books now and pays the deposit.").waitFor({ timeout: 40000 });
+  const toolAnswers = h.model.log.flatMap((x) => x.body.messages ?? []).filter((m) => m.role === "tool").map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content)));
+  assert.ok(toolAnswers.some((c) => /no_draft/.test(c) && /website_update_view/.test(c)), "the check tool refused and named the card tool");
+  const item = await ada.page.evaluate(async () => (await window.__desk.desk.listItems()).find((i) => i.dir === "in"));
+  assert.equal(item.view.pending_tag, null);
 });
 
 test("a cut-off link says how much arrived, a wrong one is refused, the whole one opens", async (t) => {

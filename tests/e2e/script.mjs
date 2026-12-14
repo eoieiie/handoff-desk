@@ -34,7 +34,7 @@ export const EXAMPLE_QUOTES = [
 ];
 
 /** "honest": the worker checks its quotes first. "fabricate": it saves a quote that is not in the request. */
-export const mode = { worker: "honest" };
+export const mode = { worker: "honest", verifier: "right" };
 export const FABRICATED = [{ kind: "quote", source: "attachment:hall-quote.txt", text: "Deposit of 900 EUR due on booking, refundable until 2 February." }];
 
 export function scripted(body) {
@@ -90,6 +90,11 @@ export function scripted(body) {
     const id = /\b(r_[a-z0-9]+)\b/.exec(user)?.[1] ?? "";
     if (/remake the card/.test(user)) {
       if (!did("website_read_request")) return call("website_read_request", { id });
+      // "wrong_first": reaches for the check tool, and only goes on to the card tool when the refusal names it.
+      if (mode.verifier === "wrong_first") {
+        if (!did("website_save_check")) return call("website_save_check", { id, items: [{ ask: "Which venue to book", status: "done", note: "n" }] });
+        if (!/website_update_view/.test(results.find((r) => r.name === "website_save_check")?.content ?? "")) return say("There is nothing to check.");
+      }
       if (!did("website_update_view")) return call("website_update_view", { id, differences: [{ option: "a", difference: "Books now and pays the deposit." }, { option: "b", difference: "Waits for a quote that has not arrived." }] });
       return say("Saved the remade card.");
     }

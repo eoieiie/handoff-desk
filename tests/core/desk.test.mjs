@@ -242,6 +242,23 @@ test("ASK-02 'I can't decide yet' is logged as a failure, blocks the card until 
   assert.deepEqual([m.decided, m.one_go, m.reasks], [1, 0, 1]);
 });
 
+test("ASK-02d the check tool refuses while a card waits for its remake and names the card tool; the card tool says the same the other way", async () => {
+  const w = await world();
+  const { id } = await sendRequest(w);
+  const check = { items: [{ ask: "Deposit terms", status: "done" }] };
+  const plain = await w.ada.saveCheck(id, check);
+  assert.equal(plain.reason, "no_draft");
+  assert.doesNotMatch(plain.message, /website_update_view/);
+  await w.ada.cantDecide(id, "missing_info", Ada);
+  const waiting = await w.ada.saveCheck(id, check);
+  assert.equal(waiting.reason, "no_draft");
+  assert.match(waiting.message, /website_update_view/);
+  assert.equal((await w.ada.updateView(id, { already_checked: ["Quote read"] })).ok, true);
+  const back = await w.ada.updateView(id, { already_checked: ["Quote read"] });
+  assert.equal(back.reason, "nothing_pending");
+  assert.match(back.message, /website_save_check/);
+});
+
 test("ASK-03b one-go share counts only cards decided at their first showing", async () => {
   const w = await world();
   const ids = [];

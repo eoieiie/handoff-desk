@@ -313,7 +313,11 @@ export class Desk {
   /** The verifier's check of a draft against what was asked. It advises; it approves nothing. */
   async saveCheck(id, check, actor = { kind: "agent", name: "verifier" }) {
     const item = await this._get(id);
-    if (item.dir !== "in" || !["accepted", "approved"].includes(item.status) || !item.draft) return { ok: false, reason: "no_draft", message: "There is no draft to check yet." };
+    if (item.dir !== "in" || !["accepted", "approved"].includes(item.status) || !item.draft) {
+      // A checker that was sent to remake a card but reached for the check tool is told which tool is the right one.
+      const waiting = item.dir === "in" && item.view?.pending_tag;
+      return { ok: false, reason: "no_draft", message: waiting ? "There is no draft to check: this request is waiting for its decision card to be remade. Do the card job instead: call website_update_view with the part named in card_view.waiting_for." : "There is no draft to check yet." };
+    }
     const items = (Array.isArray(check?.items) ? check.items : []).slice(0, 12).map((x) => ({ ask: str(x?.ask).slice(0, 300), status: ["done", "partial", "not_done"].includes(x?.status) ? x.status : null, note: str(x?.note).slice(0, 300) }));
     if (!items.length || items.some((x) => !x.ask || !x.status)) return { ok: false, reason: "shape", message: "List each ask with its status: done, partial or not_done." };
     item.verification = { items, summary: str(check?.summary).slice(0, 400), by: actor.name, at: this.now().toISOString(), draft_version: item.draft.version };
@@ -421,7 +425,7 @@ export class Desk {
   async updateView(id, extras, actor = { kind: "agent", name: "verifier" }) {
     const item = await this._get(id);
     const tag = item.view.pending_tag;
-    if (!tag) return { ok: false, reason: "nothing_pending" };
+    if (!tag) return { ok: false, reason: "nothing_pending", message: "No card is waiting to be remade on this request. To check a saved draft, call website_save_check." };
     if (!VIEW_NEEDS[tag](extras ?? {}, item.request.card)) return { ok: false, reason: "gap", missing: [tag], message: describeGaps({ missing: [`the part for "${TAGS[tag]}"`], problems: [] }) };
     item.view = { ...item.view, pending_tag: null, extras: { ...item.view.extras, ...extras } };
     await this._save(item);

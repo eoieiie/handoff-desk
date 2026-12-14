@@ -2,6 +2,7 @@
 // headers the skill asks a host to send), a scripted model provider, and a browser. Everything is
 // stopped when `close()` runs, or when this process ends.
 import { spawn } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { startFakeModel } from "./fake_model.mjs";
@@ -27,7 +28,23 @@ async function waitUp(url, ms = 15000) {
   throw new Error(`${url} did not come up`);
 }
 
-export async function startHarness({ dist, respond, ports = { ada: 4731, ben: 4732, model: 4733 } }) {
+/**
+ * Ports: three in a row from E2E_PORT_BASE (default 4731). A desk built for other ports needs the same
+ * base: node tools/build_sites.mjs --ada-origin http://127.0.0.1:<base> --ben-origin http://localhost:<base+1>.
+ */
+const BASE = Number(process.env.E2E_PORT_BASE ?? 4731);
+
+/** A server left over from an earlier run can hold the port and answer with an older build. Say so, loudly. */
+async function assertServesThisBuild(dist, key, port) {
+  const builtAt = (text) => { try { return JSON.parse(text).built_at ?? null; } catch { return null; } };
+  const want = builtAt(await readFile(path.join(dist, key, "build.json"), "utf8"));
+  const got = builtAt(await fetch(`http://127.0.0.1:${port}/build.json`).then((r) => r.text()).catch(() => ""));
+  if (!want || want !== got) {
+    throw new Error(`Port ${port} serves a different build than ${path.join(dist, key)}. An old server still holds it: stop it, or set E2E_PORT_BASE to a free port and build with the matching origins.`);
+  }
+}
+
+export async function startHarness({ dist, respond, ports = { ada: BASE, ben: BASE + 1, model: BASE + 2 } }) {
   const children = [];
   const serve = (key, port) => {
     const child = spawn(process.execPath, [path.join(ROOT, "tools/official/serve_site.mjs"), path.join(dist, key), "--host", "127.0.0.1", "--port", String(port)], { stdio: "ignore" });
@@ -38,6 +55,10 @@ export async function startHarness({ dist, respond, ports = { ada: 4731, ben: 47
   const model = await startFakeModel({ port: ports.model, respond });
   await waitUp(`http://127.0.0.1:${ports.ada}/agent-manifest.json`);
   await waitUp(`http://127.0.0.1:${ports.ben}/agent-manifest.json`);
+  try {
+    await assertServesThisBuild(dist, "ada", ports.ada);
+    await assertServesThisBuild(dist, "ben", ports.ben);
+  } catch (error) { await model.close().catch(() => {}); for (const c of children) try { c.kill("SIGKILL"); } catch { /* gone */ } throw error; }
   const { chromium } = await loadPlaywright();
   const browser = await chromium.launch({ headless: true });
   const urls = { ada: `http://127.0.0.1:${ports.ada}/`, ben: `http://localhost:${ports.ben}/`, model: `http://127.0.0.1:${ports.model}/v1` };
@@ -76,7 +97,7 @@ export async function startHarness({ dist, respond, ports = { ada: 4731, ben: 47
           sessionStorage.setItem("nsweb-byok-model", modelName);
           sessionStorage.setItem("nsweb-byok-router", router);
         } catch { /* storage not available */ }
-      }, { key: KEY, router: urls.model, modelName: "example-model" });
+      }, { key: KEY, router: urls.model, modelName: process.env.E2E_MODEL_NAME ?? "example-model" });
     }
     await page.goto(urls[which]);
     await page.waitForSelector("html[data-ready='true']", { timeout: 20000 });
