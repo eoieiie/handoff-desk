@@ -334,7 +334,8 @@ test("the page fits a phone, a tablet and a laptop without sideways scrolling", 
     }
     if (width === 360 && height === 800) {
       // On a phone the evidence and "I can't decide yet" sit far down the card: one row goes to each, and opens it.
-      const inView = async (sel) => ada.page.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.top >= 0 && r.top < window.innerHeight; }, sel);
+      // A scroll lands on a whole pixel, so a box laid out on a fraction of one can start a fraction above the top.
+      const inView = async (sel) => ada.page.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.top >= -1 && r.top < window.innerHeight; }, sel);
       await ada.page.getByRole("navigation", { name: "Go to" }).getByRole("button", { name: "Decide later" }).click();
       assert.equal(await ada.page.evaluate(() => document.querySelector("#cant-decide").open), true, "Decide later did not open the reasons");
       assert.equal(await inView("#cant-decide"), true, "Decide later did not bring the reasons into view");

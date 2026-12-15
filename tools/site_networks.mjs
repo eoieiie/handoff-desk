@@ -177,7 +177,7 @@ How to work:
 }
 
 /** agent-manifest.json for one desk. */
-export function manifest({ owner, key, peer, model, theme = "#0f766e" }) {
+export function manifest({ owner, key, peer, model, theme = "#2f5bea" }) {
   const askName = `ask_${key}`;
   return {
     brand: `${owner}'s Desk`,
