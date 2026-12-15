@@ -176,8 +176,14 @@ How to work:
 `;
 }
 
+/** The point colour. Blue is the default; ACCENT = "orange" (or a build with --accent orange) turns the page,
+ *  the assistant and the video's last card orange together. The orange the assistant gets is the one white words
+ *  can sit on (4.98:1); the page uses #f05a00 for its mark. */
+export const ACCENTS = Object.freeze({ blue: "#2f5bea", orange: "#c24800" });
+export const ACCENT = "blue";
+
 /** agent-manifest.json for one desk. */
-export function manifest({ owner, key, peer, model, theme = "#2f5bea" }) {
+export function manifest({ owner, key, peer, model, theme = ACCENTS[ACCENT] }) {
   const askName = `ask_${key}`;
   return {
     brand: `${owner}'s Desk`,

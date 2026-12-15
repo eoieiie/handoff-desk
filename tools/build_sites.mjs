@@ -4,12 +4,12 @@
 // files and the discovery files and checks them, so a site that is published passes the same
 // checks the challenge's own tool runs.
 //
-//   node tools/build_sites.mjs [--out dist] [--ada-origin URL] [--ben-origin URL] [--model NAME] [--only ada|ben]
+//   node tools/build_sites.mjs [--out dist] [--ada-origin URL] [--ben-origin URL] [--model NAME] [--only ada|ben] [--accent blue|orange]
 import { cp, mkdir, readFile, rm, writeFile, readdir } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { askHocon, deskHocon, manifest, VERCEL, BRIDGE_TOOLS } from "./site_networks.mjs";
+import { askHocon, deskHocon, manifest, VERCEL, BRIDGE_TOOLS, ACCENTS, ACCENT } from "./site_networks.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const arg = (name, fallback) => {
@@ -32,7 +32,8 @@ function official(args) {
   return run.stdout;
 }
 
-export async function buildSite(key, { out = DEFAULTS.out, origins = DEFAULTS.origins, model = DEFAULTS.model, review = DEFAULTS.review, commit = "dev", builtAt = new Date().toISOString() } = {}) {
+export async function buildSite(key, { out = DEFAULTS.out, origins = DEFAULTS.origins, model = DEFAULTS.model, review = DEFAULTS.review, commit = "dev", builtAt = new Date().toISOString(), accent = ACCENT } = {}) {
+  if (!ACCENTS[accent]) throw new Error(`--accent is one of ${Object.keys(ACCENTS).join(", ")}`);
   const me = PEOPLE[key];
   const otherKey = OTHER[key];
   const them = PEOPLE[otherKey];
@@ -52,8 +53,12 @@ export const REVIEW = Object.freeze(${JSON.stringify(review)});
 export const BUILD = Object.freeze(${JSON.stringify({ commit, built_at: builtAt })});
 `;
   await writeFile(path.join(dir, "js/config.js"), config);
+  if (accent !== "blue") {
+    const page = path.join(dir, "index.html");
+    await writeFile(page, (await readFile(page, "utf8")).replace(/<html\b/, `<html data-accent="${accent}"`));
+  }
 
-  const m = manifest({ owner: me.name, key, peer, model });
+  const m = manifest({ owner: me.name, key, peer, model, theme: ACCENTS[accent] });
   await writeFile(path.join(dir, `${key}_desk.hocon`), deskHocon({ owner: me.name, key, peer, model }));
   await writeFile(path.join(dir, `ask_${key}.hocon`), askHocon({ owner: me.name, key, model }));
   await writeFile(path.join(dir, "links.json"), JSON.stringify({ version: 1, networks: { [`${key}_desk`]: {}, [`ask_${key}`]: {} } }, null, 2));
@@ -90,9 +95,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const origins = { ada: arg("ada-origin", DEFAULTS.origins.ada), ben: arg("ben-origin", DEFAULTS.origins.ben) };
   const model = arg("model", DEFAULTS.model);
   const only = arg("only", null);
+  const accent = arg("accent", ACCENT);
   const commit = spawnSync("git", ["rev-parse", "--short", "HEAD"], { cwd: ROOT, encoding: "utf8" }).stdout.trim() || "dev";
   for (const key of only ? [only] : ["ada", "ben"]) {
-    const { dir, log } = await buildSite(key, { out, origins, model, commit });
+    const { dir, log } = await buildSite(key, { out, origins, model, commit, accent });
     console.log(`${key}: built ${dir}`);
     if (process.argv.includes("--verbose")) console.log(log);
   }

@@ -284,7 +284,7 @@ function decideBar(ctx, item, checks) {
     h("section", { class: `decide-bar${pending || locked ? " is-paused" : ""}`, "aria-label": "Decide" }, stop,
       pending || locked ? null : h("p", { class: "bar-caption" }, h("span", { class: "wide-only" }, `Choosing prepares your reply to ${item.request.from.name}. Nothing leaves until you copy its link.`), h("span", { class: "narrow-only" }, "Prepares your reply. Nothing is sent yet.")),
       override, warn,
-      h("div", { class: "choices" }, item.request.card.options.map((o, i) => btn(`Choose ${LETTER(i)} · ${o.title}`, { class: "choice", disabled: pending || locked, onClick: choose(o) })))),
+      h("div", { class: "choices" }, item.request.card.options.map((o, i) => btn([h("span", { class: "verb" }, "Choose "), `${LETTER(i)} · ${o.title}`], { class: "choice", disabled: pending || locked, onClick: choose(o) })))),
   ];
 }
 
