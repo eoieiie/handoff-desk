@@ -11,6 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { startHarness, until, ROOT } from "./harness.mjs";
 import { scripted } from "./script.mjs";
+import { strictOk } from "./real_ok.mjs";
 
 const DRY = process.env.DRY === "1";
 const KEYFILE = process.env.OPENROUTER_KEY_FILE ?? path.join(os.homedir(), ".config", "openrouter_key");
@@ -309,6 +310,8 @@ async function trial(id, preflight) {
   const q1 = await quota();
   current.quotaAfter = q1;
   if (q1 && preflight.quota) current.quotaUsedByTrial = q1.used - preflight.quota.used;
+  // Strict: any recorded failure (second check missing, turn not ended, page error, key leak, gate leak...) makes the trial a failure.
+  current.ok = strictOk(current);
   const sleptNet = current.env.length > 0;
   current.class = current.ok ? "ok" : current.daily ? "quota" : sleptNet ? "env" : "check";
   current.done = true;
