@@ -107,14 +107,17 @@ export function planReview(cards, now, settings, factor = 1) {
   for (const card of sorted) {
     const minutes = Math.ceil(card.minutes * factor * 2) / 2;
     const forTonight = reviewFor(new Date(card.received_at), s).at.getTime() <= tonight.getTime();
-    if (!forTonight) {
+    // A card that came after the cutoff is for tomorrow, unless it is due before the review after tonight: then
+    // it is read tonight, in its due order, and marked, so it is not found a day too late (RVW-08).
+    const lateUrgent = !forTonight && card.due && new Date(card.due).getTime() < after.getTime();
+    if (!forTonight && !lateUrgent) {
       later.push({ ...card, minutes, reason: "arrived after the cutoff" });
       continue;
     }
     const fits = used + minutes <= budget;
     const dueSoon = card.due && new Date(card.due).getTime() < after.getTime();
     if (fits || dueSoon) {
-      inTonight.push({ ...card, minutes, over_budget: !fits });
+      inTonight.push({ ...card, minutes, over_budget: !fits, ...(lateUrgent ? { late_urgent: true } : {}) });
       used += minutes;
     } else {
       later.push({ ...card, minutes, reason: "over today's amount" });

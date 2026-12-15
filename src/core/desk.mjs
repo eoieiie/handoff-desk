@@ -12,8 +12,8 @@ import { scan } from "./privacy.mjs";
 import { runChecks, sourcesFor } from "./checks.mjs";
 import { validateCard, describeGaps, TAGS, cardMetrics, learnedRules } from "./card.mjs";
 import { planReview, estimateMinutes, calibrationFactor, DEFAULT_REVIEW } from "./review.mjs";
-import { buildReply, checkReceivedRequest, everyString, LIMITS } from "./handoff.mjs";
-import { verifyEvidence } from "./evidence.mjs";
+import { buildReply, checkReceivedRequest, checkReceivedReply, everyString, LIMITS } from "./handoff.mjs";
+import { verifyEvidence, verifyTextQuotes } from "./evidence.mjs";
 
 export class GateError extends Error {
   constructor(message) {
@@ -199,6 +199,8 @@ export class Desk {
     if (!["sent", "done", "declined"].includes(item.status)) return { ok: false, reason: "not_sent", message: "That request has not been sent yet." };
     if (item.reply_in?.fp === fp) return { ok: true, duplicate: true, item };
     if (item.reply_in && p.supersedes !== item.reply_in.payload.id) return { ok: false, reason: "already_answered", message: "This request already has a reply." };
+    const size = checkReceivedReply(p);
+    if (!size.ok) return { ok: false, reason: size.reason, message: size.message, problems: size.problems };
     let checks = null;
     let status = "declined";
     if (p.status === "done") {
@@ -211,9 +213,12 @@ export class Desk {
       // Only a quote this desk could check counts. One that fails stops the reply, and a reply that says
       // something needs at least one that passes. A reference the sender keeps cannot be checked here, so
       // it is shown as unchecked and never counts toward "answered" (EVID-02f).
-      const why = verified.badCount > 0 ? "bad_quote" : hasResult && verified.okCount === 0 ? "nothing_checked" : null;
+      // A passage the reply's own sentence puts in quotation marks is read the same way, so a true listed quote
+      // cannot carry a made-up one in the text or the note (EVID-02j).
+      const textQuotes = verifyTextQuotes([p.result, p.note].filter((t) => typeof t === "string").join("\n"), sources);
+      const why = verified.badCount > 0 ? "bad_quote" : textQuotes.badCount > 0 ? "bad_text_quote" : hasResult && verified.okCount === 0 ? "nothing_checked" : null;
       const complete = why === null;
-      checks = { evidence: verified, from_reference: unchecked.length, unchecked, complete, why };
+      checks = { evidence: verified, text_quotes: textQuotes, from_reference: unchecked.length, unchecked, complete, why };
       status = complete ? "done" : "sent";
     }
     item.reply_in = { payload: p, fp, checks, flagged: checks ? !checks.complete : false };

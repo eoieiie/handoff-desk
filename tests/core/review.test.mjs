@@ -69,3 +69,18 @@ test("RVW-07 a due time before the owner's next review is noticed", () => {
   assert.equal(dueBeforeReview(null, "2027-01-05T03:00:00Z", S), false);
   assert.equal(dueBeforeReview("2027-01-06T05:00:00Z", "2027-01-05T11:45:00Z", S), true);
 });
+
+test("RVW-08 a card that came after the cutoff but is due before the next review after tonight is read tonight, in its due order", () => {
+  const now = at("2027-01-05T11:45:00Z"); // 20:45 in Seoul, 15 minutes before tonight's review
+  const urgent = card("urgent", { received_at: "2027-01-05T11:40:00Z", due: "2027-01-05T13:00:00Z", minutes: 3 });
+  const calm = card("calm", { received_at: "2027-01-05T11:41:00Z", due: "2027-01-07T03:00:00Z", minutes: 3 });
+  const none = card("none", { received_at: "2027-01-05T11:42:00Z", minutes: 3 });
+  const early = card("early", { received_at: "2027-01-05T03:00:00Z", due: "2027-01-05T14:00:00Z", minutes: 3 });
+  const plan = planReview([calm, none, early, urgent], now, S);
+  assert.deepEqual(plan.tonight.map((c) => c.id), ["urgent", "early"], "the urgent card that came late waited a day");
+  assert.equal(plan.tonight[0].late_urgent, true);
+  assert.equal(plan.tonight[1].late_urgent, undefined);
+  assert.deepEqual(plan.later.map((c) => c.id).sort(), ["calm", "none"]);
+  assert.ok(plan.later.every((c) => c.reason === "arrived after the cutoff"));
+  assert.equal(plan.tonight.length + plan.later.length, 4);
+});

@@ -190,6 +190,8 @@ class SiteActions {
       name: "update_outgoing",
       description: `Write or change the request ${OWNER.name} is asking another desk for. Give only what ${OWNER.name} said or what an attachment shows; never invent facts, dates or numbers. The request is a decision card: the situation in one sentence, two to four choices with what each changes, a recommendation with its reason, when an answer is needed, and what stops if it is late. Call it with no fields to see what is already written and what is still missing. Nothing is sent and nothing is checked with the other desk yet. Only ${OWNER.name} adds attachments, on the page.`,
       effect: "write",
+      // What it writes is handed on as the turn's private request, so the other desk's intake reads the line just added and not the one the turn began with.
+      slyData: { reads: [], writes: ["outgoing"] },
       inputSchema: {
         type: "object", additionalProperties: false,
         properties: {
@@ -231,7 +233,7 @@ class SiteActions {
         }
         const attachments = c.attachments.map((a) => a.name);
         const written = { title: c.title, situation: c.card.situation, choices: c.card.options.map((o) => o.title), recommended: c.card.recommendation.option, due: c.card.due, to: c.to_id };
-        return { ok: true, written, still_missing: gaps.missing, fix: gaps.problems, attachments_on_the_page: attachments, next: gaps.missing.length || gaps.problems.length ? `Ask ${OWNER.name} for what is missing. ${describeGaps(gaps)}` : "Complete. Ask the other desk's assistant to prepare it, then call website_stage_request." };
+        return { ok: true, written, still_missing: gaps.missing, fix: gaps.problems, attachments_on_the_page: attachments, next: gaps.missing.length || gaps.problems.length ? `Ask ${OWNER.name} for what is missing. ${describeGaps(gaps)}` : "Complete. Ask the other desk's assistant to prepare it, then call website_stage_request." , sly_data: { outgoing: await desk.composeArgs() } };
       },
     };
   }

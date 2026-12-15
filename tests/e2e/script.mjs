@@ -48,16 +48,23 @@ export function scripted(body) {
   // The partner's public intake, running for the sender.
   if (/You are the public intake of/.test(system)) {
     if (!did("website_prepare_handoff")) return call("website_prepare_handoff", {});
+    // A request with a gap goes back to the sender's assistant with what is missing, and nothing is passed on.
+    const prepared = last("website_prepare_handoff");
+    if (prepared.ok === false || prepared.ask) return say(`Not passed on. ${prepared.ask ?? "The request is incomplete."}`);
     return say("It is ready. The sender approves it on their own desk.");
   }
   // The assistant on a desk.
   if (/You are the assistant on .+'s desk/.test(system)) {
     if (/Prepare the request/i.test(user) && peerTool) {
-      if (!did("website_update_outgoing")) return call("website_update_outgoing", {});
+      // The owner's own words about when the request counts as answered, if the message has them (the second turn of a hand-back).
+      const answeredWhen = /counts as answered when ([^.\n]+)/i.exec(user)?.[1]?.trim();
+      if (!did("website_update_outgoing")) return call("website_update_outgoing", answeredWhen ? { done_when: answeredWhen } : {});
       if (last("website_update_outgoing").still_missing?.length) return say("Something is still missing on the card.");
       if (!did(peerTool)) return call(peerTool, { request: "Prepare the request on my desk for your review." });
+      // The other desk handed it back with a gap. The assistant says what is missing and asks the owner; a network is asked once a turn.
+      if (/Not passed on\./.test(results.find((r) => r.name === peerTool)?.content ?? "")) return say("Ben's desk handed the request back: it does not say when it counts as answered. Tell me, and I will add it and ask again.");
       if (!did("website_stage_request")) return call("website_stage_request", {});
-      return say("The request waits for your approval on the page.");
+      return say(answeredWhen ? "Ben's desk took it this time. It waits for your approval on the page." : "The request waits for your approval on the page.");
     }
     const unclear = /\(request (\S+?)\) is unclear/i.exec(user);
     if (unclear) {

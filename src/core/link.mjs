@@ -4,6 +4,13 @@
 // chat app cuts the link short. The fingerprint is checked in full before anything is added: a link that changed on the way is refused.
 import { canonicalize, sha256Hex } from "./canon.mjs";
 
+// Sizes a handoff keeps to when it is opened. The biggest request (a 20,000-character text and five 20,000-character
+// files) is about 120,000 characters, so these leave room. A link that is bigger, or that unpacks to more, is refused
+// before it is unpacked in full, so a small link cannot make this desk work through something huge.
+export const MAX_LINK_CHARS = 400_000;
+export const MAX_UNPACKED_BYTES = 1_000_000;
+export const MAX_FILE_CHARS = 1_000_000;
+
 const LINK_RE = /^v1\.(\d{1,9})\.([0-9a-f]{64})\.([A-Za-z0-9_-]*)/;
 
 function toBase64Url(bytes) {
@@ -21,6 +28,27 @@ function fromBase64Url(text) {
 async function pipe(bytes, stream) {
   const piped = new Blob([bytes]).stream().pipeThrough(stream);
   return new Uint8Array(await new Response(piped).arrayBuffer());
+}
+
+/** Unpack with a ceiling: reading stops, and the rest is dropped, the moment the result passes `limit` bytes. */
+async function unpack(bytes, limit) {
+  const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > limit) {
+      await reader.cancel().catch(() => {});
+      throw new RangeError("too big");
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) { out.set(c, at); at += c.length; }
+  return out;
 }
 
 /**
@@ -53,13 +81,14 @@ export async function decodeHandoff(input) {
   if (!m) return { ok: false, reason: "format" };
   const expected = Number(m[1]);
   const body = m[3];
+  if (expected > MAX_LINK_CHARS || body.length > MAX_LINK_CHARS) return { ok: false, reason: "too_big", got: body.length, expected };
   if (body.length < expected) return { ok: false, reason: "truncated", got: body.length, expected };
   if (body.length > expected) return { ok: false, reason: "format", got: body.length, expected };
   let json;
   try {
-    json = new TextDecoder("utf-8", { fatal: true }).decode(await pipe(fromBase64Url(body), new DecompressionStream("deflate-raw")));
-  } catch {
-    return { ok: false, reason: "corrupt" };
+    json = new TextDecoder("utf-8", { fatal: true }).decode(await unpack(fromBase64Url(body), MAX_UNPACKED_BYTES));
+  } catch (error) {
+    return { ok: false, reason: error instanceof RangeError && error.message === "too big" ? "too_big" : "corrupt" };
   }
   let payload;
   try {
@@ -80,6 +109,7 @@ export async function toHandoffFile(payload) {
 
 /** Read a handoff file. Never throws. */
 export async function fromHandoffFile(text) {
+  if (typeof text === "string" && text.length > MAX_FILE_CHARS) return { ok: false, reason: "too_big" };
   let doc;
   try {
     doc = JSON.parse(text);
@@ -99,6 +129,8 @@ export function describeLinkFailure(result) {
   switch (result.reason) {
     case "truncated":
       return `Only ${result.got.toLocaleString("en-US")} of ${result.expected.toLocaleString("en-US")} characters arrived. Ask the sender for the file instead.`;
+    case "too_big":
+      return "This handoff is too big to be a request or a reply, so nothing was added. Ask the sender for a shorter one.";
     case "fingerprint":
       return "The text changed on the way, so nothing was added. Ask the sender to send it again.";
     case "corrupt":

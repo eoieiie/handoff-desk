@@ -6,8 +6,14 @@ import { runChecks, sourcesFor } from "../core/checks.mjs";
 import { TAGS } from "../core/card.mjs";
 import { ENTRY_TEXT } from "../core/ledger.mjs";
 import { evidenceReasonText } from "../core/evidence.mjs";
-import { prepareHandoff } from "../core/handoff.mjs";
+import { prepareHandoff, LIMITS } from "../core/handoff.mjs";
+import { MAX_FILE_CHARS } from "../core/link.mjs";
 import { exampleFields, exampleDue } from "./example.js";
+
+// A file is looked at by its size before it is read, so a huge one is not loaded into the page (LINK-03c).
+const MAX_FILE_BYTES = MAX_FILE_CHARS * 3;
+const MAX_ATTACHMENT_BYTES = LIMITS.attachmentText * 4;
+const MAX_BACKUP_BYTES = 50_000_000;
 
 const STATUS = {
   in: { new: ["New", "new"], accepted: ["Help requested", "work"], approved: ["Chosen, reply link not copied", "ready"], done: ["Reply link copied", "done"], declined: ["Declined", "declined"] },
@@ -64,8 +70,10 @@ export function rail(ctx) {
   const row = (item, minutes) => h("li", {}, h("button", { type: "button", class: `row${state.selected === item.id && !["compose", "link", "activity", "settings"].includes(state.view) ? " on" : ""}`, onClick: () => ctx.select(item.id) },
     h("span", { class: `dot tone-${statusOf(item)[1]}`, "aria-hidden": "true" }),
     h("span", { class: "row-main" }, h("span", { class: "row-title" }, item.request.title), h("span", { class: "row-meta" }, `${item.dir === "in" ? "from" : "to"} ${peerOf(ctx, item)} · ${item.request.card?.due ? `due ${when(item.request.card.due, ctx.OWNER.tz)}` : "no date"}`)),
+    lateUrgent.has(item.id) ? h("span", { class: "row-min row-late", title: "It came after the cutoff and is due before the next review after tonight." }, "late, urgent") : null,
     minutes ? h("span", { class: "row-min" }, `${minutes} min`) : null));
   const minutesById = new Map(data.plan.tonight.map((c) => [c.id, c.minutes]));
+  const lateUrgent = new Set(data.plan.tonight.filter((c) => c.late_urgent).map((c) => c.id));
   const head = (text, sub) => h("p", { class: "rail-head" }, text, sub ? h("span", {}, sub) : null);
   const rows = (list, withMinutes) => h("ul", { class: "rows" }, list.map((i) => row(i, withMinutes ? minutesById.get(i.id) : null)));
   const next = `Next review ${when(data.plan.review_at, ctx.OWNER.tz)}`;
@@ -112,6 +120,7 @@ function emptyView(ctx) {
   return h("section", { class: "panel empty" },
     h("h2", {}, "Nothing selected"),
     h("p", { class: "muted" }, "Requests arrive here as a decision card: the situation, the choices, and what each one changes."),
+    h("ol", { class: "journey", "aria-label": "How a request goes" }, ["Ask", "Handed back if a part is missing", "The assistant fills it in", "You approve", "The answer comes back, quotes checked"].map((t, i) => h("li", {}, h("b", {}, String(i + 1)), t))),
     h("div", { class: "buttons" }, btn("Try an example request", { class: "primary", onClick: ctx.example }), btn("Open a link", { onClick: () => ctx.go("link") }), btn("Write a request", { onClick: () => ctx.go("compose") })));
 }
 
@@ -157,7 +166,7 @@ function optionBlock(ctx, item, o, i, extras) {
 function draftBlock(ctx, item, checks) {
   const d = item.draft;
   if (!d) return null;
-  return h("details", { class: "fold draft-fold", open: true },
+  return h("details", { class: "fold draft-fold", open: true, id: "evidence" },
     h("summary", {}, `Draft reply to ${item.request.from.name}`),
     h("p", { class: "muted" }, checks.locked ? "Choosing is paused until its quotes match the request." : "This goes back with your choice."),
     h("p", { class: "draft-text" }, d.text || "(no text)"),
@@ -178,9 +187,9 @@ function draftEditor(ctx, item) {
     btn("Remove the draft", { class: "link", onClick: () => ctx.act(() => ctx.desk.editDraft(item.id, { text: "", evidence: [] }, ctx.PERSON), "Draft removed. You can decide without it.") })));
 }
 
-function materialBlock(item) {
+function materialBlock(item, id = null) {
   const r = item.request;
-  return h("details", { class: "fold" }, h("summary", {}, `Material · ${plural(r.attachments.length + 1, "text")}`),
+  return h("details", { class: "fold", id }, h("summary", {}, `Material · ${plural(r.attachments.length + 1, "text")}`),
     h("h4", {}, "The request"), h("p", { class: "material" }, r.text),
     r.attachments.map((a) => [h("h4", {}, a.name), h("p", { class: "material" }, a.text)]));
 }
@@ -285,7 +294,7 @@ function moreBlock(ctx, item, prepare) {
   const tagButtons = Object.entries(TAGS).map(([tag, label]) => btn(label, { class: "tag", onClick: async () => { await ctx.act(() => ctx.desk.cantDecide(item.id, tag, ctx.PERSON), null); ctx.say(`The card “${item.request.title}” (request ${item.id}) is unclear: ${label.toLowerCase()}. Remake it, then tell me it is ready.`); } }));
   const reason = h("input", { type: "text", maxlength: "300", placeholder: "Why? The sender will read this.", "aria-label": "Reason for declining" });
   return h("div", { class: "more" }, prepare,
-    h("details", { class: "fold small" }, h("summary", {}, "I can't decide yet"), h("div", { class: "tags" }, tagButtons)),
+    h("details", { class: "fold small", id: "cant-decide" }, h("summary", {}, "I can't decide yet"), h("div", { class: "tags" }, tagButtons)),
     h("details", { class: "fold small" }, h("summary", {}, "Decline"), h("div", { class: "edit" }, reason, btn("Decline with this reason", { onClick: () => ctx.act(() => ctx.desk.decline(item.id, reason.value, ctx.PERSON), "Declined.", item) }))));
 }
 
@@ -307,6 +316,21 @@ function goesOut(item) {
     line(p.status === "declined" ? "Answer" : "Choice", p.status === "declined" ? "Declined" : chosen?.title ?? p.choice),
     line("Note", p.note), line("Reason", p.reason), line("Result", p.result),
     p.evidence?.length ? line("Quotes", `${p.evidence.length} from the request`) : null);
+}
+
+/** Open and bring into view a part of the page. On a phone the evidence, "I can't decide yet" and the later list sit far down, so the card has one row that goes to each. */
+function reveal(selector) {
+  const el = document.querySelector(selector);
+  if (!el) return;
+  if (el.tagName === "DETAILS") el.open = true;
+  el.scrollIntoView({ block: "start", behavior: "auto" });
+}
+function jumpRow(ctx, item) {
+  const later = ctx.data.plan.later.length;
+  return h("nav", { class: "jump", "aria-label": "Go to" },
+    btn("Evidence", { class: "link", onClick: () => reveal("#evidence") }),
+    btn("Decide later", { class: "link", onClick: () => reveal("#cant-decide") }),
+    later && ctx.state.tab === "tonight" ? btn(`Later · ${later}`, { class: "link", onClick: () => reveal("#rail .later") }) : null);
 }
 
 function incomingView(ctx, item) {
@@ -341,8 +365,8 @@ function incomingView(ctx, item) {
   // When the checks have stopped the draft, that comes first: what is wrong, the two lines to compare, and the way out.
   const bar = decideBar(ctx, item, checks);
   const stopped = Boolean(checks?.locked);
-  return h("section", { class: "panel card" }, head, situation, stopped ? bar : null, checked, options, late, draftBlock(ctx, item, checks), stopped ? null : bar, moreBlock(ctx, item, prepare),
-    item.view.pending_tag ? undecidedBlock(ctx, item) : null, checklist(ctx, item, checks), materialBlock(item));
+  return h("section", { class: "panel card" }, head, situation, stopped ? bar : null, checked, options, late, jumpRow(ctx, item), draftBlock(ctx, item, checks), stopped ? null : bar, moreBlock(ctx, item, prepare),
+    item.view.pending_tag ? undecidedBlock(ctx, item) : null, checklist(ctx, item, checks), materialBlock(item, item.draft ? null : "evidence"));
 }
 
 // ---- a request that went out ---------------------------------------------------------------------------
@@ -378,9 +402,10 @@ function outgoingView(ctx, item) {
     const out = reply.status === "done" ? r.card.options.find((o) => o.id === reply.choice) : null;
     tail = h("div", { class: "ready" }, outFlow(item.reply_in.flagged ? 3 : 4), h("h3", {}, reply.status === "done" ? `${r.to.name} chose ${out?.title ?? reply.choice}` : `${r.to.name} declined`),
       reply.note ? h("p", {}, reply.note) : null, reply.reason ? h("p", {}, reply.reason) : null, reply.result ? h("p", { class: "draft-text" }, reply.result) : null,
+      item.reply_in.checks?.text_quotes?.badCount ? h("ul", { class: "quotes" }, item.reply_in.checks.text_quotes.items.filter((e) => !e.ok).map((e) => h("li", { class: "bad" }, h("i", { "aria-hidden": "true" }, "!"), h("q", {}, clip(e.text, 160)), h("span", { class: "muted" }, " in the reply's text, not found in your request")))) : null,
       item.reply_in.checks ? h("ul", { class: "quotes" }, item.reply_in.checks.evidence.items.map((e) => h("li", { class: e.ok ? "ok" : "bad" }, h("i", { "aria-hidden": "true" }, e.ok ? "✓" : "!"), h("q", {}, clip(e.text, 160)), h("span", { class: "muted" }, e.ok ? " found in your request" : " not found in your request")))) : null,
       item.reply_in.checks?.unchecked?.length ? h("ul", { class: "quotes" }, item.reply_in.checks.unchecked.map((e) => h("li", { class: "info" }, h("i", { "aria-hidden": "true" }, "·"), h("q", {}, clip(e.text, 160)), h("span", { class: "muted" }, ` from ${r.to.name}'s own notes, not checked here`)))) : null,
-      item.reply_in.flagged ? h("p", { class: "notice notice-bad" }, item.reply_in.checks?.why === "nothing_checked" ? "The reply says something, but none of its quotes could be checked against your request, so this is not marked as answered." : "Some quotes are not in your request, so this is not marked as answered.") : null,
+      item.reply_in.flagged ? h("p", { class: "notice notice-bad" }, item.reply_in.checks?.why === "nothing_checked" ? "The reply says something, but none of its quotes could be checked against your request, so this is not marked as answered." : item.reply_in.checks?.why === "bad_text_quote" ? "A passage in quotation marks in the reply's text is not in your request, so this is not marked as answered." : "Some quotes are not in your request, so this is not marked as answered.") : null,
       item.reply_in.flagged ? h("p", { class: "muted" }, `Ask ${r.to.name} for a corrected reply and open its link here with Open a link.`) : null);
   }
   // What goes out is read first, and the approval comes after it, at the bottom.
@@ -427,7 +452,7 @@ function composeView(ctx) {
     h("div", { class: "two" }, h("label", { class: "field" }, h("span", {}, `An answer is needed by (${OWNER.tz})`), dueInput), field("if_late", "What stops if it is late", h("input", { type: "text", maxlength: "160", value: c.card.if_late }))),
     field("done_when", "You can call it answered when", h("input", { type: "text", maxlength: "200", value: c.done_when })));
   const fileInput = h("input", { type: "file", accept: ".txt,.md,.csv,.json,text/*", "aria-label": "Add a text file", onChange: async (e) => {
-    for (const file of e.target.files) { const r = await desk.addAttachment({ name: file.name, mime: file.type || "text/plain", text: await file.text() }, ctx.PERSON); if (!r.ok) toast(r.message); }
+    for (const file of e.target.files) { if (file.size > MAX_ATTACHMENT_BYTES) { toast(`${file.name} is too big to add.`); continue; } const r = await desk.addAttachment({ name: file.name, mime: file.type || "text/plain", text: await file.text() }, ctx.PERSON); if (!r.ok) toast(r.message); }
     ctx.refresh();
   } });
   const attach = h("div", { class: "attach" }, h("h3", {}, "Material"), c.attachments.length ? h("ul", {}, c.attachments.map((a) => h("li", {}, `${a.name} · ${a.text.length.toLocaleString("en")} characters `, btn("Remove", { class: "link", onClick: async () => { await desk.removeAttachment(a.name, ctx.PERSON); ctx.refresh(); } })))) : h("p", { class: "muted" }, "Text files the answer can quote. Only you can add them."), fileInput);
@@ -457,7 +482,7 @@ function composeView(ctx) {
 
 function linkView(ctx) {
   const box = h("textarea", { rows: "4", placeholder: "Paste a link or the text of a saved file", "aria-label": "A link or a saved file" });
-  const file = h("input", { type: "file", accept: ".json,.txt,application/json", "aria-label": "Choose a saved file", onChange: async (e) => { const f = e.target.files[0]; if (f) await ctx.open(await f.text(), true); } });
+  const file = h("input", { type: "file", accept: ".json,.txt,application/json", "aria-label": "Choose a saved file", onChange: async (e) => { const f = e.target.files[0]; if (!f) return; if (f.size > MAX_FILE_BYTES) return toast("That file is too big to be a request or a reply."); await ctx.open(await f.text(), true); } });
   return h("section", { class: "panel" }, h("h2", {}, "Open a link"),
     h("p", { class: "muted" }, "A request or a reply, sent to you as a link or a file. Nothing is added unless the whole thing arrived."), box,
     h("div", { class: "buttons" }, btn("Open", { class: "primary", onClick: () => ctx.open(box.value, false) }), file));
@@ -475,7 +500,7 @@ function activityView(ctx) {
     h("p", { class: "muted" }, m.decided ? `Cards decided at the first showing: ${m.one_go} of ${m.decided}. Median time: ${m.median_seconds ?? "–"} s. Asked again: ${m.reasks}.` : "No card decided yet."),
     h("ol", { class: "ledger" }, [...data.ledger].reverse().slice(0, 150).map((e) => h("li", {}, h("time", {}, clock(e.at, OWNER.tz)), h("span", { class: `who who-${e.actor.kind}` }, who(e.actor)), h("span", {}, ENTRY_TEXT[e.type] ?? e.type), e.item ? h("span", { class: "muted" }, clip(titleOf.get(e.item) ?? e.item, 48)) : null))),
     h("div", { class: "buttons" }, btn("Download a backup", { onClick: async () => { download(`${OWNER.key}-desk-backup.json`, JSON.stringify(await ctx.desk.exportAll())); } }),
-      h("label", { class: "filebtn" }, "Restore a backup", h("input", { type: "file", accept: ".json", onChange: async (e) => { const f = e.target.files[0]; if (!f) return; let b = null; try { b = JSON.parse(await f.text()); } catch { return toast("That is not a backup file."); } const r = await ctx.desk.importAll(b, ctx.PERSON); toast(r.ok ? "Backup restored." : r.message); ctx.refresh(); } }))));
+      h("label", { class: "filebtn" }, "Restore a backup", h("input", { type: "file", accept: ".json", onChange: async (e) => { const f = e.target.files[0]; if (!f) return; if (f.size > MAX_BACKUP_BYTES) return toast("That is too big to be a backup file."); let b = null; try { b = JSON.parse(await f.text()); } catch { return toast("That is not a backup file."); } const r = await ctx.desk.importAll(b, ctx.PERSON); toast(r.ok ? "Backup restored." : r.message); ctx.refresh(); } }))));
 }
 
 // ---- settings ---------------------------------------------------------------------------------------------

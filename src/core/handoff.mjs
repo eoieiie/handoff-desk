@@ -152,6 +152,24 @@ export function checkReceivedRequest(p) {
   return { ok: true };
 }
 
+/** Quotes a reply may carry. A card has a few choices, so a long list is not a reply made by a person's desk. */
+export const MAX_REPLY_QUOTES = 20;
+
+/**
+ * The sizes a reply keeps to when it arrives, the same ones a request keeps to (LINK-04). A reply that is longer is
+ * not added, and the message says so without repeating any of it.
+ * @returns {{ok: true} | {ok: false, reason: "too_big", message: string, problems: string[]}}
+ */
+export function checkReceivedReply(p) {
+  const problems = [];
+  for (const k of ["result", "note", "reason"]) if (typeof p?.[k] === "string" && p[k].length > LIMITS.text) problems.push(`${k} is longer than ${LIMITS.text} characters`);
+  const evidence = Array.isArray(p?.evidence) ? p.evidence : [];
+  if (evidence.length > MAX_REPLY_QUOTES) problems.push(`more than ${MAX_REPLY_QUOTES} quotes`);
+  if (evidence.some((e) => String(e?.text ?? "").length > LIMITS.attachmentText || String(e?.source ?? "").length > 200)) problems.push("a quote or its source is too long");
+  try { everyString(p); } catch { problems.push("the reply is nested too deeply"); }
+  return problems.length ? { ok: false, reason: "too_big", problems, message: `This reply was not added: ${problems.join("; ")}. Ask the sender to send a shorter one.` } : { ok: true };
+}
+
 /** The reply that goes back with a person's choice. */
 export function buildReply({ item, owner, status, choice = null, note = "", result = "", evidence = [], reason = "", created, rng }) {
   const req = item.request;

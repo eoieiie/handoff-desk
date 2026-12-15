@@ -20,11 +20,11 @@ const chat = async (page, message) => {
   await page.locator("#ns-input").fill(message);
   await page.locator("#ns-send").click();
 };
-const allowPartner = async (page) => {
+const allowPartner = async (page, always = false) => {
   const card = page.locator(".ns-consent").last();
   await card.waitFor({ timeout: 40000 });
   step(`consent card: ${(await card.innerText()).replace(/\s+/g, " ").slice(0, 160)}`);
-  await card.getByRole("button", { name: /allow/i }).first().click();
+  await card.getByRole("button", { name: always ? /always allow/i : /allow/i }).first().click();
 };
 const shot = async (page, name) => { if (SHOTS) { await fs.mkdir(SHOTS, { recursive: true }); await page.evaluate(() => window.scrollTo(0, 0)); await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); } };
 
@@ -33,18 +33,32 @@ test("two desks: a request goes out, is decided, and the answer comes back", asy
   t.after(() => h.close());
   const { ada, ben } = await Promise.all([h.open("ada"), h.open("ben")]).then(([a, b]) => ({ ada: a, ben: b }));
 
+  await t.test("the first screen shows the whole way a request goes", async () => {
+    const steps = await ada.page.getByRole("list", { name: "How a request goes" }).innerText();
+    for (const part of [/Ask/, /Handed back if a part is missing/, /assistant fills it in/, /You approve/, /answer comes back, quotes checked/]) assert.match(steps, part);
+    await shot(ada.page, "00-first-screen");
+  });
+
   await t.test("Ada writes a request on her page", async () => {
     await ada.page.locator("#top").getByRole("button", { name: "Write a request" }).click();
     await ada.page.getByRole("button", { name: "Fill in an example" }).click();
     await until(async () => (await ada.page.locator(".compose input[type='text']").first().inputValue()).length > 0, { what: "the form filled" });
     assert.match(await ada.page.locator(".panel").innerText(), /The card is complete/);
     await shot(ada.page, "01-compose");
+    // The request goes without a line the receiving desk asks for: when it counts as answered.
+    const dw = ada.page.getByLabel("You can call it answered when"); await dw.fill(""); await dw.blur();
+    await until(async () => (await ada.page.evaluate(async () => (await window.__desk.desk.getCompose()).done_when)) === "", { what: "the field emptied" });
   });
 
   let outgoingId = "";
   await t.test("her assistant prepares it for Ben's desk and stages it, and nothing is sent", async () => {
     await chat(ada.page, "Prepare the request I wrote for Ben's desk and put it in my approval queue.");
-    await allowPartner(ada.page);
+    await allowPartner(ada.page, true);
+    // Ben's intake hands it back once: the request does not say when it counts as answered. Nothing is staged, and the assistant says why.
+    await until(async () => /handed the request back/.test(await ada.page.locator("#ns-msgs").innerText()), { ms: 40000, what: "the hand-back line" });
+    assert.equal(await ada.page.evaluate(async () => (await window.__desk.desk.listItems()).filter((i) => i.dir === "out").length), 0, "a request was staged although its gap was not filled");
+    await shot(ada.page, "02a-handed-back");
+    await chat(ada.page, "Prepare the request again. It counts as answered when we can book one venue.");
     outgoingId = await until(async () => ada.page.evaluate(async () => (await window.__desk.desk.listItems()).find((i) => i.dir === "out" && i.status === "staged")?.id), { ms: 60000, what: "a staged request" });
     step(`staged ${outgoingId}`);
     await ada.page.getByRole("heading", { name: "Read it, then approve" }).waitFor();
@@ -54,6 +68,12 @@ test("two desks: a request goes out, is decided, and the answer comes back", asy
     assert.equal((await ada.page.locator("#agent-app .ns-llmbadge").innerText()).trim(), "Model: example-model");
     const gate = await ada.page.evaluate(async (id) => { try { await window.__desk.desk.getOutgoingLink(id); return "leaked"; } catch (e) { return String(e.message); } }, outgoingId);
     assert.match(gate, /before a person approves/i);
+    // The other desk handed it back once for the missing line, the assistant filled it from what Ada said, and only then was it staged.
+    const talk = await ada.page.locator("#ns-msgs").innerText();
+    assert.match(talk, /handed the request back/);
+    assert.match(talk, /took it this time/);
+    const filled = await ada.page.evaluate(async (id) => (await window.__desk.desk.getItem(id)).request.fields.done_when, outgoingId);
+    assert.equal(filled, "we can book one venue", "the line the assistant added is Ada's own words");
     await shot(ada.page, "02-staged");
   });
 
@@ -311,6 +331,18 @@ test("the page fits a phone, a tablet and a laptop without sideways scrolling", 
       assert.match(await ada.page.locator(".decide-bar .bar-caption").innerText(), /Prepares your reply\. Nothing is sent yet\./, `${width}x${height}: the bar does not say what a click does`);
       assert.ok(at.why.bottom <= at.bar.top, `${width}x${height}: the bar covers the recommendation's reason`);
       assert.ok(at.second.bottom <= at.bar.top, `${width}x${height}: the bar covers the second choice (it ends ${Math.round(at.second.bottom)}px, the bar starts ${Math.round(at.bar.top)}px)`);
+    }
+    if (width === 360 && height === 800) {
+      // On a phone the evidence and "I can't decide yet" sit far down the card: one row goes to each, and opens it.
+      const inView = async (sel) => ada.page.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.top >= 0 && r.top < window.innerHeight; }, sel);
+      await ada.page.getByRole("navigation", { name: "Go to" }).getByRole("button", { name: "Decide later" }).click();
+      assert.equal(await ada.page.evaluate(() => document.querySelector("#cant-decide").open), true, "Decide later did not open the reasons");
+      assert.equal(await inView("#cant-decide"), true, "Decide later did not bring the reasons into view");
+      await ada.page.evaluate(() => window.scrollTo(0, 0));
+      await ada.page.getByRole("navigation", { name: "Go to" }).getByRole("button", { name: "Evidence" }).click();
+      assert.equal(await ada.page.evaluate(() => document.querySelector("#evidence").open), true, "Evidence did not open the material");
+      assert.equal(await inView("#evidence"), true, "Evidence did not come into view");
+      await ada.page.evaluate(() => { document.querySelector("#evidence").open = false; document.querySelector("#cant-decide").open = false; window.scrollTo(0, 0); });
     }
     if (height === 800) await shot(ada.page, `07-width-${width}`);
     else if (width === 360) await shot(ada.page, `07-width-${width}x${height}`);

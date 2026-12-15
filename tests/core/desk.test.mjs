@@ -668,3 +668,52 @@ test("PRIV-03i a personal detail that is only inside a quote leaves the desk onl
   assert.equal(sent.ok, true);
   assert.ok((await w.ada.ledger()).some((e) => e.type === "override" && e.data.why === "Hanna agreed to be named" && e.data.warnings === 1));
 });
+
+// ---- 12/15 session 7: what arrives in a reply is read as hard as what leaves (judge 6 gaps) ------------------
+
+async function arriveReply(patch) {
+  const { encodeHandoff } = await import("../../src/core/link.mjs");
+  const w = await world();
+  const { id } = await sendRequest(w);
+  await w.ada.accept(id, Ada);
+  await w.ada.saveDraft(id, goodDraft());
+  await w.ada.chooseOption(id, "a", Ada);
+  const item = await w.ada.getItem(id);
+  const link = (await encodeHandoff({ ...item.reply_out.payload, ...patch })).hash;
+  const r = await w.ben.openLink(link);
+  return { r, id, w, item: await w.ben.getItem(id) };
+}
+
+test("EVID-02j a reply that arrives with a made-up passage in its text, beside a true listed quote, is not marked answered", async () => {
+  const lie = 'The hall wrote: "Full refund at any time, no questions asked, until the day of the event." Book it.';
+  const bad = await arriveReply({ result: lie });
+  assert.equal(bad.r.ok, true);
+  assert.equal(bad.r.flagged, true, "a link made by anything else carried a made-up quote and was marked answered");
+  assert.equal(bad.item.status, "sent");
+  assert.equal(bad.item.reply_in.checks.why, "bad_text_quote");
+  assert.equal(bad.item.reply_in.checks.text_quotes.badCount, 1);
+  const inNote = await arriveReply({ note: 'They also said "the deposit is waived for early bookings of any size".' });
+  assert.equal(inNote.item.status, "sent");
+  assert.equal(inNote.item.reply_in.checks.why, "bad_text_quote");
+  // The request's own words in quotation marks, and plain text, still pass.
+  const fine = await arriveReply({ result: 'Its quote says "Deposit of 400 due on booking, refundable until 14 February." Choose "Harbor Hall".' });
+  assert.equal(fine.r.flagged, false, JSON.stringify(fine.item.reply_in.checks.text_quotes));
+  assert.equal(fine.item.status, "done");
+});
+
+test("LINK-04 a reply too big to be a reply is not added: its text, its notes and its list of quotes keep to the same sizes", async () => {
+  const real = { kind: "quote", source: "attachment:hall-quote.txt", text: "Deposit of 400 due on booking, refundable until 14 February." };
+  const huge = await arriveReply({ result: "Harbor Hall fits. ".repeat(2000) });
+  assert.equal(huge.r.ok, false);
+  assert.equal(huge.r.reason, "too_big");
+  assert.equal((await huge.w.ben.getItem(huge.id)).reply_in ?? null, null);
+  const many = await arriveReply({ evidence: Array.from({ length: 200 }, () => real) });
+  assert.equal(many.r.ok, false);
+  assert.equal(many.r.reason, "too_big");
+  const longNote = await arriveReply({ note: "x".repeat(25000) });
+  assert.equal(longNote.r.reason, "too_big");
+  const longQuote = await arriveReply({ evidence: [{ ...real, text: "y".repeat(25000) }] });
+  assert.equal(longQuote.r.reason, "too_big");
+  const ok = await arriveReply({});
+  assert.equal(ok.r.ok, true);
+});

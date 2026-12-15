@@ -79,3 +79,38 @@ test("TEXT-02g random payloads always open to themselves", async () => {
     assert.deepEqual(r.payload, payload);
   }
 });
+
+// ---- 12/15 session 7: a link or a file keeps to a size when it is opened (judge 6 gaps) ----------------------
+
+const rawDeflate = async (bytes) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
+const b64url = (bytes) => { let s = ""; for (const b of bytes) s += String.fromCharCode(b); return btoa(s).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, ""); };
+
+test("LINK-03a a small link that unpacks into something huge is refused before it is unpacked in full", async () => {
+  const body = b64url(await rawDeflate(new Uint8Array(40 * 1024 * 1024).fill(32)));
+  assert.ok(body.length < 100000, `the test link is small: ${body.length}`);
+  const t0 = Date.now();
+  const r = await decodeHandoff(`#h=v1.${body.length}.${"0".repeat(64)}.${body}`);
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, "too_big");
+  assert.ok(Date.now() - t0 < 3000, "it unpacked the whole thing first");
+  assert.match(describeLinkFailure(r), /too big/i);
+});
+
+test("LINK-03b a link whose body is longer than any request could be is refused before it is read", async () => {
+  const claimed = 5_000_000;
+  const r = await decodeHandoff(`#h=v1.${claimed}.${"0".repeat(64)}.${"A".repeat(claimed)}`);
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, "too_big");
+});
+
+test("LINK-03c a saved file bigger than any handoff could be is refused before it is parsed", async () => {
+  const big = JSON.stringify({ format: "handoff-desk/v1", fingerprint: "0".repeat(64), payload: { pad: "z".repeat(3_000_000) } });
+  const r = await fromHandoffFile(big);
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, "too_big");
+  // A full-size request still opens as a link and as a file.
+  const full = goodRequest({ text: "a".repeat(20000), attachments: Array.from({ length: 5 }, (_, i) => ({ name: `f${i}.txt`, mime: "text/plain", text: "b".repeat(20000) })) });
+  const { hash } = await encodeHandoff(full);
+  assert.equal((await decodeHandoff(hash)).ok, true);
+  assert.equal((await fromHandoffFile(await toHandoffFile(full))).ok, true);
+});
