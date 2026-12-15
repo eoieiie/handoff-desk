@@ -36,11 +36,11 @@ const LETTER = (i) => String.fromCharCode(65 + i);
  */
 function flow(labels, at, hints = {}) {
   return h("ol", { class: "flow", "aria-label": "Where this stands" }, labels.map((label, i) =>
-    h("li", { class: i < at ? "done" : i === at ? "now" : "todo", title: hints[i] ?? null, "aria-current": i === at ? "step" : null }, h("i", { "aria-hidden": "true" }, i < at ? "✓" : i === at ? "●" : "○"), label)));
+    h("li", { class: i < at ? "done" : i === at ? "now" : "todo", title: hints[i] ?? null, "aria-current": i === at ? "step" : null }, h("i", { "aria-hidden": "true" }, i < at ? "✓" : ""), label)));
 }
 const outFlow = (at) => flow(["Prepared", "Approved", "Link copied", "Arrived"], at);
 const inFlow = (item, at) => flow([item.reply_out?.payload?.status === "declined" ? "Decline" : "Choose", "Approved", "Link copied", "Arrives"], at, { 3: "This desk cannot see when it arrives." });
-const chip = (item, locked) => { const [label, tone] = statusOf(item, locked); return h("span", { class: `chip chip-${tone}` }, h("i", { class: "dot", "aria-hidden": "true" }), label); };
+const chip = (item, locked) => { const [label, tone] = statusOf(item, locked); return h("span", { class: `chip chip-${tone}` }, label); };
 const peerOf = (ctx, item) => (item.dir === "in" ? item.request.from.name : item.request.to.name);
 const btn = (label, props = {}) => h("button", { type: "button", ...props }, label);
 
@@ -67,9 +67,8 @@ export function rail(ctx) {
   const waiting = items.filter((i) => i.dir === "out" && i.status === "sent");
   const closed = data.items.filter((i) => ["done", "declined", "discarded"].includes(i.status));
   const tabs = [["tonight", "Tonight", tonight.length + toApprove.length], ["inbox", "Inbox", open.length], ["sent", "Outgoing", toPassOn.length + waiting.length], ["done", "Done", closed.length]];
-  const row = (item, minutes) => h("li", {}, h("button", { type: "button", class: `row${state.selected === item.id && !["compose", "link", "activity", "settings"].includes(state.view) ? " on" : ""}`, onClick: () => ctx.select(item.id) },
-    h("span", { class: `dot tone-${statusOf(item)[1]}`, "aria-hidden": "true" }),
-    h("span", { class: "row-main" }, h("span", { class: "row-title" }, item.request.title), h("span", { class: "row-meta" }, `${item.dir === "in" ? "from" : "to"} ${peerOf(ctx, item)} · ${item.request.card?.due ? `due ${when(item.request.card.due, ctx.OWNER.tz)}` : "no date"}`)),
+  const row = (item, minutes) => h("li", {}, h("button", { type: "button", class: `row row-${statusOf(item)[1]}${state.selected === item.id && !["compose", "link", "activity", "settings"].includes(state.view) ? " on" : ""}`, onClick: () => ctx.select(item.id) },
+    h("span", { class: "row-main" }, h("span", { class: "row-title" }, statusOf(item)[1] === "bad" ? h("span", { class: "dot", "aria-hidden": "true" }) : null, item.request.title), h("span", { class: "row-meta" }, `${item.dir === "in" ? "from" : "to"} ${peerOf(ctx, item)} · ${item.request.card?.due ? `due ${when(item.request.card.due, ctx.OWNER.tz)}` : "no date"}`)),
     lateUrgent.has(item.id) ? h("span", { class: "row-min row-late", title: "It came after the cutoff and is due before the next review after tonight." }, "late, urgent") : null,
     minutes ? h("span", { class: "row-min" }, `${minutes} min`) : null));
   const minutesById = new Map(data.plan.tonight.map((c) => [c.id, c.minutes]));
@@ -157,7 +156,7 @@ function optionBlock(ctx, item, o, i, extras) {
   const chosen = extras.chosen === o.id;
   return h("div", { class: `option${isRec ? " rec" : ""}${chosen ? " chosen" : ""}` },
     h("span", { class: "letter", "aria-hidden": "true" }, LETTER(i)),
-    h("div", {}, h("p", { class: "option-title" }, o.title, isRec ? h("span", { class: "badge" }, "Recommended") : null, chosen ? h("span", { class: "badge badge-chosen" }, `✓ ${extras.chosenLabel ?? "Chosen"}`) : null),
+    h("div", {}, h("p", { class: "option-title" }, o.title, isRec ? h("span", { class: "pick" }, "Recommended") : null, chosen ? h("span", { class: "pick pick-chosen" }, `✓ ${extras.chosenLabel ?? "Chosen"}`) : null),
       h("p", { class: "option-changes" }, o.changes),
       extras.differences?.[o.id] ? h("p", { class: "option-diff" }, `How it differs: ${extras.differences[o.id]}`) : null,
       isRec ? h("p", { class: "option-why" }, rec.why, extras.reason_for_you ? h("span", {}, ` For you: ${extras.reason_for_you}`) : null) : null));

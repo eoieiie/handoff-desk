@@ -1,4 +1,5 @@
-/* Handoff Desk. A white page in the manner of a document: groups come from surface shade, space and weight, not from outlined boxes. Black for the decision, blue only for state. */
+/* Handoff Desk. A white page read like a mail app: unread is a bold title, the recommendation is a line of plain words,
+   groups come from space and weight. Black for the decision; blue means a button or a link; red means something is wrong or late. */
 :root {
   --sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --head: var(--sans);
@@ -30,7 +31,7 @@ button.primary { background: var(--accent); color: var(--on-accent); }
 button.primary:hover:not(:disabled) { background: var(--accent-dark); }
 button.ghost { background: transparent; color: var(--muted); }
 button.ghost:hover:not(:disabled) { background: var(--raise); color: var(--ink); }
-button.ghost.on { background: var(--accent-soft); color: var(--accent-text); }
+button.ghost.on { background: var(--raise); color: var(--ink); }
 button.link { min-height: 0; padding: 0; border: 0; background: none; color: var(--accent-text); font-weight: 600; text-decoration: none; }
 button.link:hover:not(:disabled) { background: none; text-decoration: underline; }
 
@@ -64,18 +65,22 @@ input[type="radio"], input[type="checkbox"] { width: auto; min-height: 0; accent
 .tab { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 32px; padding: 0 4px; background: transparent; color: var(--muted); font-size: 13px; }
 .tab:hover:not(:disabled) { background: transparent; color: var(--ink); }
 .tab.on, .tab.on:hover:not(:disabled) { background: var(--panel); color: var(--ink); box-shadow: var(--lift); }
-.count { min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--on-accent); font-size: 11px; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
-.rail-head { display: grid; gap: 2px; padding: 0 6px; font-size: 12px; font-weight: 600; color: var(--faint); text-transform: uppercase; letter-spacing: .05em; }
+.count { color: var(--ink); font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.rail-head { display: grid; gap: 2px; padding: 0 10px; font-size: 13px; color: var(--muted); }
+.rail-head > span { color: var(--faint); }
 .rail-head + .rows + .rail-head { margin-top: 10px; }
 .rail-empty { padding: 8px 6px; font-size: 14px; color: var(--muted); }
 .rows { display: grid; gap: 2px; }
-.row { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: start; gap: 10px; width: 100%; min-height: 0; padding: 10px; border-radius: var(--r); background: transparent; text-align: left; font-weight: 400; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 10px; width: 100%; min-height: 0; padding: 10px; border-radius: var(--r); background: transparent; text-align: left; font-weight: 400; }
 .row:hover:not(:disabled) { background: var(--raise); }
-.row.on, .row.on:hover:not(:disabled) { background: var(--selected); box-shadow: inset 3px 0 0 var(--accent); }
-.row .dot { width: 8px; height: 8px; margin-top: 7px; border-radius: 50%; background: var(--accent); }
-.tone-work { background: var(--warn) !important; } .tone-ready { background: var(--ok) !important; } .tone-done { background: var(--faint) !important; } .tone-declined { background: var(--bad) !important; }
+.row.on, .row.on:hover:not(:disabled) { background: var(--selected); }
+/* Red only when something went wrong: a reply that does not check out. */
+.row .dot { display: inline-block; width: 7px; height: 7px; margin: 0 6px 2px 0; border-radius: 50%; background: var(--bad); vertical-align: middle; }
 .row-main { display: grid; gap: 2px; min-width: 0; }
-.row-title { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.row-title { font-size: 14px; font-weight: 500; color: var(--muted); overflow-wrap: anywhere; }
+/* Unread is a bold title, as in a mail app. */
+.row-new .row-title, .row-bad .row-title, .row.on .row-title { color: var(--ink); }
+.row-new .row-title { font-weight: 700; }
 .row-meta, .row-min { font-size: 12px; color: var(--muted); }
 .row-min { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .later { display: grid; gap: 6px; padding-top: 8px; }
@@ -85,12 +90,12 @@ input[type="radio"], input[type="checkbox"] { width: auto; min-height: 0; accent
 .card-head { display: grid; gap: 8px; }
 .head-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 /* Where a request stands, in one line */
-.flow { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 0; padding: 0; list-style: none; font-size: 12px; color: var(--faint); }
+.flow { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; margin: 0; padding: 0; list-style: none; font-size: 12px; color: var(--faint); }
 .flow li { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-.flow li + li::before { content: ""; width: 10px; height: 1px; margin-right: 4px; background: var(--faint); }
 .flow i { font-style: normal; font-size: 11px; }
 .flow .done { color: var(--ok); }
-.flow .now { color: var(--ink); font-weight: 700; } .flow .now i { color: var(--accent-text); }
+.flow .now { color: var(--ink); font-weight: 700; }
+.flow i:empty { display: none; }
 /* What a click on a choice does, said next to the choice */
 .bar-caption { margin: 0; font-size: 12px; line-height: 1.3; color: var(--muted); }
 .narrow-only { display: none; }
@@ -98,7 +103,8 @@ input[type="radio"], input[type="checkbox"] { width: auto; min-height: 0; accent
 .row-late { color: var(--bad); font-weight: 600; }
 .journey { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 4px 0 8px; padding: 0; list-style: none; font-size: 14px; }
 .journey li { display: flex; align-items: center; gap: 7px; }
-.journey b { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 7px; background: var(--accent-soft); color: var(--accent-text); font-size: 12px; font-variant-numeric: tabular-nums; }
+.journey b { font-variant-numeric: tabular-nums; }
+.journey b::after { content: "."; }
 .decide-bar .stop .other > summary { color: var(--bad-ink); font-weight: 600; }
 .decide-bar .stop .other { padding: 0; }
 .mismatch-item { display: grid; gap: 6px; }
@@ -106,28 +112,25 @@ input[type="radio"], input[type="checkbox"] { width: auto; min-height: 0; accent
 .draft-fold .draft-text { margin-top: 6px; }
 .card-head h2, .panel > h2 { font: 800 32px/1.15 var(--head); letter-spacing: -.025em; }
 .situation { font-size: 17px; line-height: 1.5; color: var(--muted); }
-.chip { display: inline-flex; align-items: center; gap: 6px; width: fit-content; padding: 3px 9px; border-radius: 6px; background: var(--accent-soft); color: var(--accent-text); font-size: 12px; font-weight: 700; line-height: 1.3; }
-.chip .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-.chip-work { background: var(--warn-soft); color: var(--warn); } .chip-ready { background: var(--ok-soft); color: var(--ok); }
-.chip-done { background: var(--raise); color: var(--muted); } .chip-declined, .chip-bad { background: var(--bad-soft); color: var(--bad); }
+/* Where a request stands is a few plain words at the start of the line, not a pill. */
+.chip { font-size: 13px; font-weight: 700; color: var(--ink); }
+.chip-done, .chip-declined { color: var(--muted); } .chip-bad { color: var(--bad); }
 .muted { font-size: 13px; color: var(--muted); } .muted.ok { color: var(--ok); }
 .options { display: grid; gap: 8px; }
-.option { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 12px; padding: 14px 16px; border-radius: var(--r-lg); background: var(--option); }
-.option.rec { background: var(--option-rec); box-shadow: inset 3px 0 0 var(--accent); }
-.option.chosen { background: var(--option-chosen); box-shadow: inset 0 0 0 2px var(--ink); }
+.option { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 12px; padding: 12px 0; border-radius: var(--r-lg); background: transparent; }
+.option.chosen { padding-inline: 12px; background: var(--option-chosen); }
 .option.chosen .letter { background: var(--ink); color: var(--bg); }
-.badge-chosen { background: var(--ink); color: var(--bg); }
 .letter { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 8px; background: var(--letter); color: var(--ink); font-size: 13px; font-weight: 800; line-height: 1; }
-.option.rec .letter { background: var(--accent); color: var(--on-accent); }
 .option-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 16px; font-weight: 700; letter-spacing: -.01em; }
-.badge { padding: 3px 7px; border-radius: 5px; background: var(--accent-soft); color: var(--accent-text); font-size: 10.5px; font-weight: 800; letter-spacing: .05em; line-height: 1.2; text-transform: uppercase; }
+/* "Recommended" and "Your choice" are plain words after the title. */
+.pick { color: var(--muted); font-size: 14px; font-weight: 500; letter-spacing: 0; }
 .option-diff, .option-why { margin-top: 4px; font-size: 14px; color: var(--ink); }
 .option-why { color: var(--muted); font-size: 13px; }
 .late { font-size: 14px; color: var(--muted); } .late b { color: var(--ink); }
 .checks { display: grid; gap: 4px; font-size: 14px; }
 .checks li { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: baseline; gap: 6px; }
 .checks i { font-style: normal; font-weight: 700; text-align: center; }
-.checks .ok i { color: var(--ok); } .checks .bad, .checks .bad i { color: var(--bad); } .checks .info { color: var(--muted); }
+.checks .ok i { color: var(--ok); } .checks .info i { visibility: hidden; } .checks .bad, .checks .bad i { color: var(--bad); } .checks .info { color: var(--muted); }
 .pending { display: grid; gap: 8px; padding: 14px 16px; border-radius: var(--r-lg); background: var(--warn-soft); font-size: 14px; }
 
 /* Folds: the draft, the material */
@@ -136,20 +139,20 @@ input[type="radio"], input[type="checkbox"] { width: auto; min-height: 0; accent
 .fold[open] > summary { margin-bottom: 10px; }
 .fold.small { padding: 0; border: 0; }
 .fold.small > summary { font-weight: 500; color: var(--muted); }
-.fold h4 { margin: 10px 0 4px; font-size: 12px; font-weight: 600; color: var(--faint); text-transform: uppercase; letter-spacing: .04em; }
+.fold h4 { margin: 12px 0 4px; font-size: 14px; font-weight: 700; color: var(--ink); }
 .draft-text, .material { white-space: pre-wrap; overflow-wrap: anywhere; }
-.draft-text { padding: 14px 16px; border-radius: var(--r); background: var(--accent-soft); }
+.draft-text { padding: 14px 16px; border-radius: var(--r); background: var(--field); }
 .material { padding: 12px 14px; border-radius: var(--r); background: var(--field); font-size: 14px; }
 .quotes, .coverage { display: grid; gap: 6px; margin-top: 10px; font-size: 14px; }
 .quotes li { position: relative; padding-left: 22px; }
 .quotes li > i { position: absolute; left: 4px; font-style: normal; font-weight: 700; }
 .quotes .ok > i { color: var(--ok); } .quotes .bad > i { color: var(--bad); }
 .quotes q { quotes: "\201C" "\201D"; font-style: italic; }
-.coverage b { font-size: 12px; text-transform: uppercase; letter-spacing: .03em; }
+.coverage b { font-size: 13px; }
 .coverage .done b { color: var(--ok); } .coverage .partial b { color: var(--warn); } .coverage .not_done b { color: var(--bad); }
 .edit { display: grid; gap: 8px; margin-top: 8px; }
 .tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.tag { min-height: 32px; border-radius: 999px; font-weight: 500; }
+.tag { min-height: 32px; font-weight: 500; }
 
 /* Deciding */
 /* The card is a column, so the bar with the choice buttons can stay in view while the rest is read. */
@@ -160,7 +163,7 @@ input[type="radio"], input[type="checkbox"] { width: auto; min-height: 0; accent
 .mismatches { display: grid; gap: 8px; }
 .mismatch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .mismatch .side { display: grid; align-content: start; gap: 4px; padding: 8px 10px; border-radius: var(--r); background: var(--panel); color: var(--ink); }
-.mismatch .side.bad { box-shadow: inset 3px 0 0 var(--bad); }
+.mismatch .side.bad small { color: var(--bad); }
 .mismatch small { font-size: 12px; font-weight: 700; color: var(--muted); }
 .mismatch q { overflow-wrap: anywhere; }
 .decide-bar .stop button.link { color: var(--bad-ink); font-weight: 600; }
@@ -170,7 +173,7 @@ input[type="radio"], input[type="checkbox"] { width: auto; min-height: 0; accent
 .choice:hover:not(:disabled) { background: var(--choice-hover); }
 .choice:disabled { background: var(--raise); color: var(--muted); }
 .more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; }
-.ready { display: grid; gap: 10px; padding: 18px; border-radius: var(--r-lg); background: var(--ok-soft); }
+.ready { display: grid; gap: 10px; padding: 18px; border-radius: var(--r-lg); background: var(--field); }
 .ready h3 { font: 700 18px/1.3 var(--head); letter-spacing: -.01em; }
 .goes { display: grid; gap: 4px; font-size: 14px; }
 .goes li { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -179,7 +182,7 @@ input[type="radio"], input[type="checkbox"] { width: auto; min-height: 0; accent
 .linkbox input { font: 12px var(--mono); text-overflow: ellipsis; }
 .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; margin-bottom: 16px; padding: 12px 14px; border-radius: var(--r-lg); background: var(--raise); font-size: 14px; }
-.notice-ok { background: var(--ok-soft); }
+.notice-ok { background: var(--raise); }
 .notice-bad { background: var(--bad-soft); color: var(--bad-ink); }
 .notice input { flex: 1 1 220px; }
 .ready .notice, .panel .notice { margin: 0; }
@@ -199,7 +202,7 @@ legend { float: left; width: 100%; padding: 0 0 4px; font-size: 12px; font-weigh
 .ledger li { display: grid; grid-template-columns: 112px auto minmax(0, 1fr); align-items: baseline; gap: 2px 10px; padding: 8px 0; border-top: 1px solid var(--line); }
 .ledger li > .muted { grid-column: 3; font-size: 12px; }
 .ledger time { font: 12px var(--mono); color: var(--muted); }
-.who { font-weight: 600; } .who-human { color: var(--accent-text); } .who-agent { color: var(--warn); }
+.who { font-weight: 600; } .who-human { color: var(--ink); } .who-agent { color: var(--warn); }
 .filebtn { position: relative; display: inline-flex; align-items: center; min-height: 38px; padding: 0 14px; border-radius: var(--r); background: var(--raise); font-size: 14px; font-weight: 600; cursor: pointer; }
 .filebtn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .filebtn:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -236,7 +239,7 @@ body > dialog button { margin-right: 8px; }
 .assistant-review dl { display: grid; grid-template-columns: fit-content(40%) 1fr; gap: 4px 16px; margin: 12px 0; }
 .assistant-review dt { font-weight: 600; color: var(--muted); } .assistant-review dd { margin: 0; overflow-wrap: anywhere; }
 .assistant-review details { margin: 12px 0; } .assistant-review pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-.assistant-review .assistant-decline { background: transparent; box-shadow: inset 0 0 0 1px currentColor; color: inherit; }
+.assistant-review .assistant-decline { background: var(--raise); color: inherit; }
 
 @media (max-width: 1200px) {
   .layout { grid-template-columns: 280px minmax(0, 1fr); }
@@ -269,7 +272,7 @@ body > dialog button { margin-right: 8px; }
   .card-head { gap: 6px; }
   .card-head h2, .panel > h2 { font-size: 22px; }
   .situation { font-size: 15px; }
-  .option { grid-template-columns: 24px minmax(0, 1fr); gap: 10px; padding: 10px 12px; }
+  .option { grid-template-columns: 24px minmax(0, 1fr); gap: 10px; padding: 8px 0; }
   .option-title { font-size: 15px; }
   .letter { width: 24px; height: 24px; font-size: 12px; border-radius: 7px; }
   .two { grid-template-columns: 1fr; }
@@ -286,19 +289,24 @@ body > dialog button { margin-right: 8px; }
 
 /* The choice that was made is darker than the one that is recommended, even when they are the same one. */
 .option.chosen .letter, .option.rec.chosen .letter { background: var(--ink); color: var(--bg); }
-.badge.badge-chosen { background: var(--ink); color: var(--bg); }
+.pick.pick-chosen { color: var(--ink); font-weight: 700; }
 
 /* The assistant's chat sits on the side's own shade, without an outline. */
 #agent-app .ns-chat { border: 0; border-radius: var(--r-lg); background: var(--panel); }
 #agent-app .ns-inputbar { border-top-color: var(--line); }
 #agent-app .ns-inputbar input { border-color: transparent; background: var(--field); }
-#agent-app .ns-devtoggle, #agent-app button.ghost, #agent-app .ns-w-btn.ghost, #agent-app .ns-settings-body button.ghost, #agent-app .ns-linker-form button.ghost { border: 0; background: var(--raise); color: var(--ink); }
-#agent-app .ns-devtoggle.on { background: var(--accent-soft); color: var(--accent-text); }
-#agent-app .ns-llmbadge { border: 0; }
+#agent-app button.ghost, #agent-app .ns-w-btn.ghost, #agent-app .ns-settings-body button.ghost, #agent-app .ns-linker-form button.ghost { border: 0; background: var(--raise); color: var(--ink); }
+/* The model line and the developer switch are plain grey words, not pills; the header has no coloured rule. */
+#agent-app .ns-header { border-bottom: 0; }
+#agent-app .ns-llmbadge { padding: 0; border: 0; border-radius: 0; background: none; color: var(--muted); font-weight: 500; }
+#agent-app .ns-llmbadge.error { color: var(--bad); font-weight: 600; }
+#agent-app .ns-devtoggle { padding: 0; border: 0; background: none; color: var(--muted); font-weight: 500; }
+#agent-app .ns-devtoggle.on { background: none; color: var(--ink); font-weight: 700; }
 #agent-app .ns-widget, #agent-app .ns-agents, #agent-app .ns-graph, #agent-app .ns-log { border-color: transparent; background: var(--option); }
 #agent-app .ns-anode, #agent-app .ns-w-choice, #agent-app .ns-tbox, #agent-app .ns-node { border-color: transparent; background: var(--raise); }
-#agent-app .ns-consent { border: 0; box-shadow: inset 3px 0 0 var(--warn); }
-#agent-app .ns-consent-actions button.ghost { border: 0; background: transparent; box-shadow: inset 0 0 0 1px currentColor; }
+#agent-app .ns-consent { border: 0; background: var(--warn-soft); }
+#agent-app .ns-consent-actions button.ghost { border: 0; background: var(--panel); }
 #agent-app .ns-linker { border: 0; background: var(--accent-soft); }
 #agent-app .ns-key-help { border: 0; background: var(--accent-soft); }
 #agent-app .ns-w-row select, #agent-app .ns-w-row textarea, #agent-app .ns-settings-body select, #agent-app .ns-linker-form input { border-color: transparent; background: var(--field); }
+#agent-app #ns-newchat { border: 0 !important; background: var(--raise) !important; color: var(--ink) !important; }
