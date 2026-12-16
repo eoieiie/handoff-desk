@@ -69,19 +69,24 @@ const T0 = Date.now();
 const sec = () => (Date.now() - T0) / 1000;
 const ada = await h.open("ada", { context: ctx });
 const page = ada.page;
-// ---- subtitles: black letters with a white halo, no box, one line at the bottom ----
-let caption = "";
+// ---- subtitles: black letters on a white strip at the bottom; the desk is laid out above the strip, so no
+// button, field or toast the video uses sits under the words. The strip takes pointer events, so a click on
+// something under it makes the browser scroll that thing up into view first.
+const CAP = 76;
+let caption = "", capAt = "bottom";
 const paint = async () => {
-  await page.evaluate((t) => {
+  await page.evaluate(({ t, at, cap }) => {
     let el = document.getElementById("__cap");
     if (!t) { el?.remove(); return; }
     if (!el) {
       el = document.createElement("div"); el.id = "__cap";
-      el.style.cssText = "position:fixed;left:0;right:0;bottom:14px;z-index:2147483647;text-align:center;font:600 24px/1.3 Inter,system-ui,sans-serif;color:#000;padding:0 60px;pointer-events:none;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 6px #fff,0 0 8px #fff,0 0 10px #fff";
       document.body.appendChild(el);
     }
+    const place = at === "top" ? `top:0;padding:12px 60px;` : `bottom:0;height:${cap}px;padding:0 60px;`;
+    const css = `position:fixed;left:0;right:0;${place}box-sizing:border-box;display:flex;align-items:center;justify-content:center;z-index:2147483647;background:#fff;text-align:center;font:600 24px/1.3 Inter,system-ui,sans-serif;color:#000`;
+    if (el.dataset.css !== css) { el.style.cssText = css; el.dataset.css = css; }
     if (el.textContent !== t) el.textContent = t;
-  }, caption).catch(() => {});
+  }, { t: caption, at: capAt, cap: CAP }).catch(() => {});
 };
 const painter = setInterval(paint, 200);
 const setCaption = async (t) => { caption = t; await paint(); };
@@ -121,6 +126,16 @@ await page.addInitScript(() => {
     setTimeout(() => d.remove(), 700);
   }, true);
 });
+// The desk is laid out above the caption strip: side panels, the choice bar, toasts and the chat end where it starts.
+await page.addInitScript((cap) => {
+  const css = `:root{--cap:${cap}px} html{scroll-padding-bottom:var(--cap)} body{padding-bottom:var(--cap)}
+.rail,.assistant{height:calc(100vh - var(--top) - var(--cap)) !important}
+.decide-bar{bottom:var(--cap) !important}
+.toast{bottom:calc(var(--cap) + 16px) !important}
+.assistant #agent-app.ns-composed-app [data-ns-slot="chat"]{height:calc(100vh - var(--cap) - 236px) !important}`;
+  const add = () => { if (document.getElementById("__capcss")) return; const st = document.createElement("style"); st.id = "__capcss"; st.textContent = css; (document.head || document.documentElement).appendChild(st); };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", add); else add();
+}, CAP);
 await page.reload(); await ready();
 
 let link = "", reply = "";
@@ -219,6 +234,7 @@ await scene("7-answered", 86, 94, ["Ada's desk verifies the reply and marks it a
 });
 
 // 1:34-1:44 an outside site calls Ada's intake
+capAt = "top";
 await scene("8-outside", 94, 104, ["Another site can call Ada's intake: its visitor allows it, and the answer comes from Ada's own bridge."], async () => {
   await page.goto(`http://127.0.0.1:${OUTSIDE_PORT}/`);
   await page.locator("#ns-input").waitFor({ timeout: 20000 });
@@ -248,6 +264,7 @@ await scene("8-outside", 94, 104, ["Another site can call Ada's intake: its visi
 });
 
 // 1:44-1:54 the log, the key, the close
+capAt = "bottom";
 await scene("9-close", 104, 114, ["Every action is in a hash-chained log, and your key stays in your browser.", "Agents ask once. People decide once."], async () => {
   await page.goto(h.urls.ada); await ready();
   await page.locator("#top").getByRole("button", { name: "Activity" }).click();

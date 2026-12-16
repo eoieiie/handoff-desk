@@ -309,7 +309,7 @@ test("a received request: a personal word that is only inside a quote asks for a
 test("the page fits a phone, a tablet and a laptop without sideways scrolling", async (t) => {
   const h = await startHarness({ dist: DIST, respond: scripted });
   t.after(() => h.close());
-  for (const [width, height] of [[360, 800], [360, 667], [820, 800], [1280, 800]]) {
+  for (const [width, height] of [[360, 800], [360, 667], [820, 800], [1280, 800], [1280, 720]]) {
     const ada = await h.open("ada", { viewport: { width, height } });
     await ada.page.getByRole("button", { name: "Try an example request" }).click();
     await ada.page.getByRole("heading", { name: /Example: pick a venue/ }).waitFor();
@@ -344,6 +344,15 @@ test("the page fits a phone, a tablet and a laptop without sideways scrolling", 
       assert.equal(await ada.page.evaluate(() => document.querySelector("#evidence").open), true, "Evidence did not open the material");
       assert.equal(await inView("#evidence"), true, "Evidence did not come into view");
       await ada.page.evaluate(() => { document.querySelector("#evidence").open = false; document.querySelector("#cant-decide").open = false; window.scrollTo(0, 0); });
+    }
+    if (width >= 1024) {
+      // On a short laptop window the assistant's input row still sits above the two lines under it.
+      await ada.page.locator("#agent-app .ns-inputbar").waitFor();
+      const at = await ada.page.evaluate(() => {
+        const r = (sel) => document.querySelector(sel)?.getBoundingClientRect();
+        return { input: r("#agent-app .ns-inputbar"), below: r(".agents-trace > summary") };
+      });
+      assert.ok(at.input && at.below && at.input.bottom <= at.below.top + 1, `${width}x${height}: the input row ends ${Math.round(at.input?.bottom)}px, the line below it starts ${Math.round(at.below?.top)}px`);
     }
     if (height === 800) await shot(ada.page, `07-width-${width}`);
     else if (width === 360) await shot(ada.page, `07-width-${width}x${height}`);

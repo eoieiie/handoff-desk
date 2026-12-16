@@ -228,6 +228,8 @@ legend { float: left; width: 100%; padding: 0 0 4px; font-size: 12px; font-weigh
   --ns-border: var(--line); --ns-panelbg: var(--side); --ns-msgbg: var(--raise); --ns-muted: var(--muted);
 }
 #agent-app.ns-composed-app [data-ns-slot="chat"] { height: clamp(420px, calc(100vh - 300px), 660px); }
+/* The chat fits its slot: the runtime's 480px floor would push the input row over the two lines below it on short windows. */
+#agent-app.ns-composed-app [data-ns-slot="chat"] > .ns-chat { min-height: 0; }
 #agent-app .ns-chat { background: var(--ns-bg); }
 #agent-app input[type="checkbox"], #agent-app input[type="radio"] { width: auto; }
 #agent-app .ns-header { flex-wrap: wrap; }
