@@ -24,8 +24,34 @@ const allowPartner = async (page, always = false) => {
   const card = page.locator(".ns-consent").last();
   await card.waitFor({ timeout: 40000 });
   step(`consent card: ${(await card.innerText()).replace(/\s+/g, " ").slice(0, 160)}`);
+  // The card wears the face of the assistant's replies, not a warm one, and every label on it reads at 4.5:1 or more.
+  const look = await consentLook(page);
+  assert.equal(look.face, look.reply, "the consent card is not on the assistant's reply face");
+  assert.deepEqual(look.low, [], "a label on the consent card has too little contrast");
   await card.getByRole("button", { name: always ? /always allow/i : /allow/i }).first().click();
 };
+/** The consent card's face, the face of the assistant's replies, and any label on the card under 4.5:1. */
+const consentLook = (page) => page.evaluate(() => {
+  const rgb = (c) => (c.match(/[\d.]+/g) ?? []).map(Number);
+  const lum = ([r, g, b]) => [r, g, b].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const ratio = (a, b) => { const [x, y] = [lum(rgb(a)), lum(rgb(b))].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const opaque = (c) => rgb(c)[3] !== 0;
+  const card = [...document.querySelectorAll("#ns-msgs .ns-consent")].pop();
+  const probe = document.createElement("div");
+  probe.style.background = "var(--ns-msgbg)";
+  card.parentElement.append(probe);
+  const reply = getComputedStyle(probe).backgroundColor;
+  probe.remove();
+  const low = [];
+  for (const el of card.querySelectorAll("*")) {
+    if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+    let bg = getComputedStyle(card).backgroundColor;
+    for (let e = el; e && e !== card; e = e.parentElement) { const c = getComputedStyle(e).backgroundColor; if (opaque(c)) { bg = c; break; } }
+    const r = ratio(getComputedStyle(el).color, bg);
+    if (r < 4.5) low.push(`${el.textContent.trim().slice(0, 30)}: ${r.toFixed(2)}`);
+  }
+  return { face: getComputedStyle(card).backgroundColor, reply, low };
+});
 const shot = async (page, name) => { if (SHOTS) { await fs.mkdir(SHOTS, { recursive: true }); await page.evaluate(() => window.scrollTo(0, 0)); await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); } };
 
 test("two desks: a request goes out, is decided, and the answer comes back", async (t) => {

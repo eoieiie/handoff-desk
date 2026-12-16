@@ -242,7 +242,7 @@ legend { float: left; width: 100%; padding: 0 0 4px; font-size: 12px; font-weigh
 #agent-app .ns-w-choice { color: var(--ns-fg); }
 #agent-app .ns-devtoggle:not(.on):hover, #agent-app .ns-modal-close:hover { background: transparent; }
 #agent-app .ns-w-choice:disabled:hover { background: var(--raise); }
-#agent-app .ns-consent { background: var(--warn-soft); }
+#agent-app .ns-consent { background: var(--raise); }
 #agent-app .ns-msgs:has(.ns-consent-actions) > .ns-turn-status { display: none; }
 #agent-app .ns-msg { overflow-wrap: break-word; }
 #agent-app .ns-consent-actions { flex-wrap: wrap; }
@@ -327,7 +327,8 @@ body > dialog button { margin-right: 8px; }
 #agent-app .ns-devtoggle.on { background: none; color: var(--ink); font-weight: 700; }
 #agent-app .ns-widget, #agent-app .ns-agents, #agent-app .ns-graph, #agent-app .ns-log { border-color: transparent; background: var(--option); }
 #agent-app .ns-anode, #agent-app .ns-w-choice, #agent-app .ns-tbox, #agent-app .ns-node { border-color: transparent; background: var(--raise); }
-#agent-app .ns-consent { border: 0; background: var(--warn-soft); }
+/* The partner consent card sits in the assistant's turn, so it wears the face of its replies. */
+#agent-app .ns-consent { border: 0; background: var(--raise); }
 #agent-app .ns-consent-actions button.ghost { border: 0; background: var(--panel); }
 #agent-app .ns-linker { border: 0; background: var(--accent-soft); }
 #agent-app .ns-key-help { border: 0; background: var(--accent-soft); }

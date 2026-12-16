@@ -6,7 +6,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { startHarness, until, loadPlaywright, KEY, ROOT } from "../tests/e2e/harness.mjs";
+import { startHarness, until, loadPlaywright, KEY, ROOT, OUTSIDE_LOOK } from "../tests/e2e/harness.mjs";
 import { startFakeModel } from "../tests/e2e/fake_model.mjs";
 import { scripted, mode } from "../tests/e2e/script.mjs";
 
@@ -240,6 +240,8 @@ await scene("8-outside", 94, 104, ["Another site can call Ada's intake: its visi
   await page.locator("#ns-input").waitFor({ timeout: 20000 });
   // Only the chat is shown: the outside site's own page is hidden.
   await page.addStyleTag({ content: "img, svg, [class*='avatar'], [class*='logo']{visibility:hidden !important}" }).catch(() => {});
+  // Its warm paper, amber card and orange ring in our white and grey; its navy buttons stay.
+  await page.addStyleTag({ content: OUTSIDE_LOOK }).catch(() => {});
   // The other site's own name and greeting are not shown: only the chat with Ada's desk is.
   await page.evaluate(() => {
     const fix = () => {

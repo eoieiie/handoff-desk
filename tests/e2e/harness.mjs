@@ -117,3 +117,16 @@ export async function until(check, { ms = 30000, every = 100, what = "the condit
     await new Promise((r) => setTimeout(r, every));
   }
 }
+
+/** Our pictures of the outside site (the check's screenshots and the video) show it in our white and grey:
+ *  its warm paper, amber consent card, orange focus ring and orange Update button, and its sail mark, are
+ *  covered by this style.
+ *  Only the picture changes: the site's files are served as they are. Its navy buttons stay, so it still
+ *  reads as another site. */
+export const OUTSIDE_LOOK = [
+  ":root { --paper: #ffffff; --paper-deep: #f0f1f4; --line: #eceef1; --line-strong: #e5e7eb; --warn-bg: #f0f1f4; --warn-line: #f0f1f4; --focus: var(--brand); --shadow: 0 10px 30px rgba(16, 18, 23, .08); }",
+  "#agent-app .ns-inputbar:focus-within::before { border-color: var(--line-strong); }",
+  "#agent-app .ns-inputbar:has(.ns-input:focus-visible)::before { outline: 0; }",
+  "#agent-app .ns-inputbar[data-turn-active=\"true\"]::before { box-shadow: var(--shadow); }",
+  "#agent-app .ns-title::before, #agent-app .ns-msg.bot:not(.ns-turn-status, .ns-consent, .ns-linker)::before { display: none; }",
+].join("\n");

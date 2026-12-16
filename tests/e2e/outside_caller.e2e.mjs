@@ -14,7 +14,7 @@ import fs from "node:fs/promises";
 import crypto from "node:crypto";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { loadPlaywright, until, KEY, ROOT } from "./harness.mjs";
+import { loadPlaywright, until, KEY, ROOT, OUTSIDE_LOOK } from "./harness.mjs";
 import { startFakeModel } from "./fake_model.mjs";
 
 const DIST = path.resolve(process.env.DESK_DIST ?? path.join(ROOT, "dist"));
@@ -114,6 +114,8 @@ test("an outside site on the reference runtime calls Ada's intake", async (t) =>
   }, { key: KEY, router: `http://127.0.0.1:${PORTS.model}/v1` });
   await page.goto(`${OUTSIDE}/`);
   await page.locator("#ns-input").waitFor({ timeout: 20000 });
+  // Only for the pictures: the site in our white and grey. The check itself runs on the site as it is.
+  if (SHOTS) await page.addStyleTag({ content: OUTSIDE_LOOK });
 
   await page.locator("#ns-input").fill("Ask Ada's desk what it accepts and when it looks at requests.");
   await page.locator("#ns-send").click();
