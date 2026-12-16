@@ -130,3 +130,58 @@ export const OUTSIDE_LOOK = [
   "#agent-app .ns-inputbar[data-turn-active=\"true\"]::before { box-shadow: var(--shadow); }",
   "#agent-app .ns-title::before, #agent-app .ns-msg.bot:not(.ns-turn-status, .ns-consent, .ns-linker)::before { display: none; }",
 ].join("\n");
+
+/**
+ * Faces in the desk's own palette are white or grey. A face that is pale and tinted (cream, apricot, pink,
+ * mint, a wash of blue) reads as decoration, so the check finds any 12px or more across: light (HSL lightness 0.8 or more after
+ * laying it on white) and tinted (its channels differ by 10 or more of 255). The blue buttons, the person's
+ * blue bubble and the black choice buttons are deep colours and pass. Words in amber or yellow are found too.
+ * With `probes`, one of each state the screens may not be showing now (a card being remade, a stopped choice,
+ * a refused link, a link form, the key help, the developer log's rows, the model line's states) is put on the
+ * page for the check and taken off again.
+ */
+export function paleFaces(page, { probes = false } = {}) {
+  return page.evaluate((probes) => {
+    const channels = (c) => {
+      const srgb = c.match(/^color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)(?: \/ ([\d.]+))?\)/);
+      if (srgb) return [Number(srgb[1]) * 255, Number(srgb[2]) * 255, Number(srgb[3]) * 255, srgb[4] === undefined ? 1 : Number(srgb[4])];
+      const [r, g, b, a = 1] = (c.match(/[\d.]+/g) ?? []).map(Number);
+      return [r, g, b, a];
+    };
+    const onWhite = (c) => { const [r, g, b, a] = channels(c); return a ? [r, g, b].map((v) => 255 - a * (255 - v)) : null; };
+    const paleTint = (c) => { const v = onWhite(c); if (!v) return false; const hi = Math.max(...v), lo = Math.min(...v); return (hi + lo) / 2 >= 204 && hi - lo >= 10; };
+    const amber = (c) => {
+      const [r, g, b, a] = channels(c); if (!a) return false;
+      const hi = Math.max(r, g, b), lo = Math.min(r, g, b), d = hi - lo; if (d < 60) return false;
+      const hue = hi === r ? 60 * (((g - b) / d + 6) % 6) : hi === g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
+      return hue >= 20 && hue <= 70;
+    };
+    const added = [];
+    if (probes) {
+      const put = (parent, html) => { if (!parent) return; const box = document.createElement("div"); box.dataset.paleProbe = ""; box.innerHTML = html; parent.append(box); added.push(box); };
+      put(document.querySelector("#stage"), `<div class="pending">probe</div><p class="notice notice-bad">probe</p><p class="notice notice-ok">probe</p>
+        <section class="decide-bar"><p class="stop">probe</p></section><ul class="coverage"><li class="partial"><b>probe</b></li><li class="done"><b>probe</b></li></ul>
+        <ul class="ledger"><li><span class="who who-agent">desk assistant</span></li></ul>`);
+      put(document.querySelector("#agent-app"), `<div class="ns-msgs"><div class="ns-msg bot ns-linker">probe</div><div class="ns-msg bot ns-consent">probe</div></div>
+        <div class="ns-key-help">probe</div><span class="ns-llmbadge mock">probe</span><span class="ns-llmbadge real">probe</span><span class="ns-llmbadge pending">probe</span><span class="ns-llmbadge error">probe</span>
+        <div class="ns-graph"><div class="ns-node origin">probe</div><div class="ns-tbox active">probe</div></div>
+        <div class="ns-log"><div class="ns-row k-remote_call">probe</div><div class="ns-row k-mcp_call">probe</div><div class="ns-row k-error">probe</div><div class="ns-row status-error">probe</div><span class="ns-pill">probe</span></div>`);
+    }
+    const name = (el) => `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ""}${[...el.classList].map((c) => `.${c}`).join("")}`;
+    const found = [];
+    for (const el of document.querySelectorAll("body *")) {
+      if (!el.checkVisibility?.() || !el.getClientRects().length) continue;
+      const own = getComputedStyle(el);
+      const box = el.getBoundingClientRect();
+      // A face is something words sit on: a dot or a hairline smaller than 12px across is not one.
+      if (Math.min(box.width, box.height) >= 12 && paleTint(own.backgroundColor)) found.push(`face ${name(el)} ${own.backgroundColor}`);
+      for (const pseudo of ["::before", "::after"]) {
+        const ps = getComputedStyle(el, pseudo);
+        if (ps.content !== "none" && ps.display !== "none" && paleTint(ps.backgroundColor)) found.push(`face ${name(el)}${pseudo} ${ps.backgroundColor}`);
+      }
+      if ([...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) && amber(own.color)) found.push(`words ${name(el)} ${own.color}`);
+    }
+    for (const box of added) box.remove();
+    return found;
+  }, probes);
+}

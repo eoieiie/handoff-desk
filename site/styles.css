@@ -8,15 +8,15 @@
 }
 :root { color-scheme: light;
   --bg: #ffffff; --topbar: #ffffff; --side: #f7f8fa; --stage: #ffffff; --panel: #ffffff; --panel-shadow: none;
-  --raise: #f0f1f4; --raise-2: #e5e7eb; --field: #f4f5f7; --option: #f6f7f9; --option-rec: #eef3ff; --option-chosen: #eceef2; --letter: #e4e6ea; --selected: #eceef2;
+  --raise: #f0f1f4; --raise-2: #e5e7eb; --field: #f4f5f7; --option: #f6f7f9; --option-chosen: #eceef2; --letter: #e4e6ea; --selected: #eceef2;
   --ink: #101217; --muted: #5d636d; --faint: #9aa0a9; --line: #eceef1;
-  --accent: #2f5bea; --accent-dark: #2449c7; --accent-text: #2850d4; --accent-soft: #edf2ff; --on-accent: #fff;
-  --ok: #138a5e; --ok-soft: #e8f6ef; --warn: #a86300; --warn-soft: #fdf3e2; --bad: #cc3a24; --bad-soft: #fdecea; --bad-ink: #8f2412;
+  --accent: #2f5bea; --accent-dark: #2449c7; --accent-text: #2850d4; --on-accent: #fff;
+  --ok: #138a5e; --bad: #cc3a24; --bad-ink: #8f2412;
   --choice: #101217; --choice-ink: #ffffff; --choice-hover: #2b2e36;
   --bar: #ffffff; --bar-shadow: 0 -1px 0 #eceef1, 0 -14px 28px rgba(16, 18, 23, .07); --lift: 0 1px 3px rgba(16, 18, 23, .14); --toast: #101217; --toast-ink: #fff; }
 /* The orange point colour, for a build made with --accent orange. The mark is #f05a00; anything with white words on it
    is a darker orange of the same hue, so the words keep 4.98:1 (#f05a00 gives them 3.4:1). */
-:root[data-accent="orange"] { --accent: #c24800; --accent-dark: #a63d00; --accent-text: #b84400; --accent-soft: #fff1e8; --mark: #f05a00; }
+:root[data-accent="orange"] { --accent: #c24800; --accent-dark: #a63d00; --accent-text: #b84400; --mark: #f05a00; }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
@@ -136,7 +136,10 @@ input[type="radio"], input[type="checkbox"] { width: auto; min-height: 0; accent
 .checks li { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: baseline; gap: 6px; }
 .checks i { font-style: normal; font-weight: 700; text-align: center; }
 .checks .ok i { color: var(--ok); } .checks .info { grid-template-columns: minmax(0, 1fr); } .checks .info i { display: none; } .checks .bad, .checks .bad i { color: var(--bad); } .checks .info { color: var(--muted); }
-.pending { display: grid; gap: 8px; padding: 14px 16px; border-radius: var(--r-lg); background: var(--warn-soft); font-size: 14px; }
+.pending { display: grid; gap: 8px; padding: 14px 16px; border-radius: var(--r-lg); background: var(--raise); font-size: 14px; }
+/* On the grey face its fields and its button are white, so they still read as fields and a button. */
+.pending input[type="text"], .pending textarea, .pending button { background: var(--panel); }
+.pending button:hover:not(:disabled) { background: var(--raise-2); }
 
 /* Folds: the draft, the material */
 .fold { padding-top: 14px; border-top: 1px solid var(--line); }
@@ -154,7 +157,7 @@ input[type="radio"], input[type="checkbox"] { width: auto; min-height: 0; accent
 .quotes .ok > i { color: var(--ok); } .quotes .bad > i { color: var(--bad); }
 .quotes q { quotes: "\201C" "\201D"; font-style: italic; }
 .coverage b { font-size: 13px; }
-.coverage .done b { color: var(--ok); } .coverage .partial b { color: var(--warn); } .coverage .not_done b { color: var(--bad); }
+.coverage .done b { color: var(--ok); } .coverage .partial b { color: var(--ink); } .coverage .not_done b { color: var(--bad); }
 .edit { display: grid; gap: 8px; margin-top: 8px; }
 .tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .tag { min-height: 32px; font-weight: 500; }
@@ -163,7 +166,7 @@ input[type="radio"], input[type="checkbox"] { width: auto; min-height: 0; accent
 /* The card is a column, so the bar with the choice buttons can stay in view while the rest is read. */
 .panel.card { display: flex; flex-direction: column; gap: 14px; }
 .decide-bar { position: sticky; bottom: 0; z-index: 4; display: grid; gap: 10px; padding: 12px 14px; border-radius: var(--r-lg); background: var(--bar); box-shadow: var(--bar-shadow); }
-.decide-bar .stop { display: grid; gap: 10px; margin: 0; padding: 10px 12px; border-radius: var(--r); background: var(--bad-soft); color: var(--bad-ink); font-size: 14px; }
+.decide-bar .stop { display: grid; gap: 10px; margin: 0; padding: 10px 12px; border-radius: var(--r); background: var(--raise); color: var(--bad-ink); font-size: 14px; }
 .decide-bar.is-paused { position: static; box-shadow: none; }
 .mismatches { display: grid; gap: 8px; }
 .mismatch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
@@ -197,7 +200,7 @@ input[type="radio"], input[type="checkbox"] { width: auto; min-height: 0; accent
 .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; margin-bottom: 16px; padding: 12px 14px; border-radius: var(--r-lg); background: var(--raise); font-size: 14px; }
 .notice-ok { background: var(--raise); }
-.notice-bad { background: var(--bad-soft); color: var(--bad-ink); }
+.notice-bad { background: var(--raise); color: var(--bad-ink); }
 .notice input { flex: 1 1 220px; }
 .ready .notice, .panel .notice { margin: 0; }
 
@@ -216,7 +219,7 @@ legend { float: left; width: 100%; padding: 0 0 4px; font-size: 12px; font-weigh
 .ledger li { display: grid; grid-template-columns: 112px auto minmax(0, 1fr); align-items: baseline; gap: 2px 10px; padding: 8px 0; border-top: 1px solid var(--line); }
 .ledger li > .muted { grid-column: 3; font-size: 12px; }
 .ledger time { font: 12px var(--mono); color: var(--muted); }
-.who { font-weight: 600; } .who-human { color: var(--ink); } .who-agent { color: var(--warn); }
+.who { font-weight: 600; } .who-human { color: var(--ink); } .who-agent { color: var(--muted); }
 .filebtn { position: relative; display: inline-flex; align-items: center; min-height: 38px; padding: 0 14px; border-radius: var(--r); background: var(--raise); font-size: 14px; font-weight: 600; cursor: pointer; }
 .filebtn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .filebtn:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -330,8 +333,12 @@ body > dialog button { margin-right: 8px; }
 /* The partner consent card sits in the assistant's turn, so it wears the face of its replies. */
 #agent-app .ns-consent { border: 0; background: var(--raise); }
 #agent-app .ns-consent-actions button.ghost { border: 0; background: var(--panel); }
-#agent-app .ns-linker { border: 0; background: var(--accent-soft); }
-#agent-app .ns-key-help { border: 0; background: var(--accent-soft); }
+#agent-app .ns-linker { border: 0; background: var(--raise); }
+#agent-app .ns-key-help { border: 0; background: var(--raise); }
+/* Faces are white or grey only: the runtime's tinted log rows and pill take the plain row's grey, and its amber hint is plain words. */
+#agent-app .ns-row.k-remote_call, #agent-app .ns-row.k-mcp_call, #agent-app .ns-row.k-error, #agent-app .ns-row.status-error { background: #fafafa; }
+#agent-app .ns-pill { background: var(--raise); }
+#agent-app .ns-hint.warn { color: var(--ink); }
 #agent-app .ns-w-row select, #agent-app .ns-w-row textarea, #agent-app .ns-settings-body select, #agent-app .ns-linker-form input { border-color: transparent; background: var(--field); }
 #agent-app #ns-newchat { border: 0 !important; background: var(--raise) !important; color: var(--ink) !important; }
 #agent-app .ns-inputbar { flex-wrap: nowrap; align-items: center; }

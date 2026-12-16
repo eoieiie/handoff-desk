@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { startHarness, until, KEY, ROOT } from "./harness.mjs";
+import { startHarness, until, KEY, ROOT, paleFaces } from "./harness.mjs";
 import { scripted, mode, EXAMPLE_QUOTES } from "./script.mjs";
 
 /** The label of the step a request is on, without its icon. */
@@ -52,7 +52,11 @@ const consentLook = (page) => page.evaluate(() => {
   }
   return { face: getComputedStyle(card).backgroundColor, reply, low };
 });
-const shot = async (page, name) => { if (SHOTS) { await fs.mkdir(SHOTS, { recursive: true }); await page.evaluate(() => window.scrollTo(0, 0)); await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); } };
+/** Every pictured screen is checked for pale tinted faces and amber words, whether or not pictures are taken. */
+const shot = async (page, name) => {
+  assert.deepEqual(await paleFaces(page), [], `${name}: a pale tinted face or amber words`);
+  if (SHOTS) { await fs.mkdir(SHOTS, { recursive: true }); await page.evaluate(() => window.scrollTo(0, 0)); await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); }
+};
 
 test("two desks: a request goes out, is decided, and the answer comes back", async (t) => {
   const h = await startHarness({ dist: DIST, respond: scripted });
@@ -457,4 +461,34 @@ test("with no key at all, a request can still be received, read, decided and ans
   await ada.page.getByRole("button", { name: /^Choose A · Harbor Hall/ }).click();
   await ada.page.getByRole("heading", { name: /Reply ready/ }).waitFor();
   assert.equal(h.model.log.length, 0, "no model call was made");
+});
+
+test("no screen of the desk wears a pale tinted face or amber words: faces are white or grey, states are words", async (t) => {
+  const h = await startHarness({ dist: DIST, respond: scripted });
+  t.after(() => h.close());
+  const ada = await h.open("ada", { withKey: false });
+  const look = async (where, probes = false) => assert.deepEqual(await paleFaces(ada.page, { probes }), [], `${where}: a pale tinted face or amber words`);
+  await ada.page.getByRole("button", { name: "Try an example request" }).click();
+  await ada.page.getByRole("button", { name: /^Choose A · Harbor Hall/ }).waitFor();
+  await look("the card, with every state the screens may show put beside it", true);
+  // On the grey face of a card being remade, its field and its button are not the face's own grey.
+  const onFace = await ada.page.evaluate(() => {
+    const box = document.createElement("div");
+    box.className = "pending";
+    box.innerHTML = "<input type='text'><textarea></textarea><button>Add it myself</button>";
+    document.querySelector("#stage").append(box);
+    const bg = (el) => getComputedStyle(el).backgroundColor;
+    const out = { face: bg(box), parts: [...box.children].map(bg) };
+    box.remove();
+    return out;
+  });
+  for (const part of onFace.parts) assert.notEqual(part, onFace.face, "a field or button on the remade card's face has the face's own colour");
+  await ada.page.locator(".agents-trace > summary").click();
+  await ada.page.locator("#agent-app .ns-settings > summary").click().catch(() => {});
+  await look("the assistant's panels open");
+  await ada.page.locator("#top").getByRole("button", { name: "Activity" }).click();
+  await ada.page.getByText(/The log is intact/).waitFor();
+  await look("the activity log");
+  await ada.page.locator("#top").getByRole("button", { name: "Settings" }).click();
+  await look("the settings");
 });

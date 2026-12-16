@@ -116,11 +116,11 @@ async function scene(name, start, end, sentences, act) {
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const chat = async (msg) => { await page.locator("#ns-input").fill(msg); await page.locator("#ns-send").click(); };
 const ready = () => page.waitForSelector("html[data-ready='true']", { timeout: 20000 });
-// A pointer that is visible in the recording: a ring that follows each click.
+// A pointer that is visible in the recording: a ring in the desk's blue that follows each click.
 await page.addInitScript(() => {
   addEventListener("click", (e) => {
     const d = document.createElement("div");
-    d.style.cssText = `position:fixed;left:${e.clientX - 18}px;top:${e.clientY - 18}px;width:36px;height:36px;border:3px solid #e8590c;border-radius:50%;z-index:2147483646;pointer-events:none;transition:opacity .6s,transform .6s`;
+    d.style.cssText = `position:fixed;left:${e.clientX - 18}px;top:${e.clientY - 18}px;width:36px;height:36px;border:3px solid #2f5bea;border-radius:50%;z-index:2147483646;pointer-events:none;transition:opacity .6s,transform .6s`;
     document.body.appendChild(d);
     requestAnimationFrame(() => { d.style.opacity = "0"; d.style.transform = "scale(1.6)"; });
     setTimeout(() => d.remove(), 700);
