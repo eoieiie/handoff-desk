@@ -6,19 +6,18 @@
 //
 //   node tools/build_sites.mjs --out dist && DESK_DIST=dist node --test tests/e2e/outside_caller.e2e.mjs
 //
-// The caller comes from the reference clone next to this repository, or from OUTSIDE_SITE_SRC.
-// Without it the check says so and is skipped.
+// The caller comes from a clone of the reference repository: ../agentic-web, or the folder in
+// AGENTIC_WEB_DIR (OUTSIDE_SITE_SRC picks another site). Without it the check says so and is skipped.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import crypto from "node:crypto";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { loadPlaywright, until, KEY, ROOT, OUTSIDE_LOOK } from "./harness.mjs";
+import { launchBrowser, until, KEY, REFERENCE, ROOT, OUTSIDE_LOOK } from "./harness.mjs";
 import { startFakeModel } from "./fake_model.mjs";
 
 const DIST = path.resolve(process.env.DESK_DIST ?? path.join(ROOT, "dist"));
-const REFERENCE = path.resolve(ROOT, "..", "참고", "agentic-web");
 const SRC = path.resolve(process.env.OUTSIDE_SITE_SRC ?? path.join(REFERENCE, "examples", "harbor_tours_agentified"));
 const REFERENCE_RUNTIME = path.join(REFERENCE, "skills", "agentify-website", "runtime");
 const PORTS = { ada: 4741, model: 4743, outside: 4749 };
@@ -62,7 +61,7 @@ function respond(body) {
 }
 
 test("an outside site on the reference runtime calls Ada's intake", async (t) => {
-  if (!(await exists(SRC)) || !(await exists(DIST))) { t.skip(`no outside site at ${SRC} or no built desks at ${DIST}`); return; }
+  if (!(await exists(SRC)) || !(await exists(DIST))) { t.skip(`no outside site at ${SRC} (clone the reference repository there, see README) or no built desks at ${DIST}`); return; }
 
   // The caller: the example site as published, with its partner list pointed at Ada.
   await fs.mkdir(path.join(ROOT, "tmp"), { recursive: true });
@@ -90,14 +89,14 @@ test("an outside site on the reference runtime calls Ada's intake", async (t) =>
   step(`the outside site runs the reference runtime unchanged (${same.map(([f]) => f).join(", ")})`);
 
   const log = path.join(work, "ada-requests.jsonl");
+  const browser = await launchBrowser();
   const children = [];
+  t.after(async () => { await browser.close().catch(() => {}); for (const c of children) try { c.kill("SIGKILL"); } catch { /* gone */ } });
   const serve = (dir, port, extra = []) => children.push(spawn(process.execPath, [path.join(ROOT, "tools/official/serve_site.mjs"), dir, "--host", "127.0.0.1", "--port", String(port), ...extra], { stdio: "ignore" }));
   serve(path.join(DIST, "ada"), PORTS.ada, ["--log", log]);
   serve(site, PORTS.outside);
   const model = await startFakeModel({ port: PORTS.model, respond });
-  const { chromium } = await loadPlaywright();
-  const browser = await chromium.launch({ headless: true });
-  t.after(async () => { await browser.close().catch(() => {}); await model.close().catch(() => {}); for (const c of children) try { c.kill("SIGKILL"); } catch { /* gone */ } });
+  t.after(() => model.close().catch(() => {}));
   for (const url of [`${ADA}/agent-manifest.json`, `${OUTSIDE}/agent-manifest.json`]) await until(async () => fetch(url).then((r) => r.ok, () => false), { ms: 15000, what: url });
 
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });

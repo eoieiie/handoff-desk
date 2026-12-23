@@ -1,13 +1,11 @@
 // Real-model trial (T-08). Not part of `npm test`. The page talks to a local forwarder that sends
-// each model call to OpenRouter with a free model. The key is read from a file inside this process
-// (OPENROUTER_KEY_FILE, default ~/.config/openrouter_key) and is never printed or written:
-// every line that is stored goes through `scrub`.
-//   RUNS="<id>:free=a1,r1,m1;<id>:free=a1" REAL_OUT=<jsonl> E2E_SHOTS=<folder> node tests/e2e/real_model.mjs
+// each model call to OpenRouter with a free model. The key is read inside this process from the file
+// named in OPENROUTER_KEY_FILE and is never printed or written: every line that is stored goes through `scrub`.
+//   OPENROUTER_KEY_FILE=<file> RUNS="<id>:free=a1,r1,m1;<id>:free=a1" REAL_OUT=<jsonl> E2E_SHOTS=<folder> node tests/e2e/real_model.mjs
 //   DRY=1 runs the same page flows against the scripted model: no network, no daily quota used.
 // One line per trial is appended to REAL_OUT as soon as the trial ends, so a cut-off run keeps what it has.
 import fs from "node:fs/promises";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { startHarness, until, ROOT } from "./harness.mjs";
 import { scripted } from "./script.mjs";
@@ -15,7 +13,8 @@ import { strictOk } from "./real_ok.mjs";
 import { OpenRouterConnect } from "../../runtime/openrouter-connect.js";
 
 const DRY = process.env.DRY === "1";
-const KEYFILE = process.env.OPENROUTER_KEY_FILE ?? path.join(os.homedir(), ".config", "openrouter_key");
+const KEYFILE = process.env.OPENROUTER_KEY_FILE;
+if (!DRY && !KEYFILE) throw new Error("Set OPENROUTER_KEY_FILE to a file that holds an OpenRouter key, or run with DRY=1.");
 const KEYV = DRY ? "" : readFileSync(KEYFILE, "utf8").trim();
 if (!DRY && !KEYV) throw new Error("the key file is empty");
 const scrub = (s) => (KEYV ? String(s).split(KEYV).join("<KEY>") : String(s));

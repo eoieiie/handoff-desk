@@ -14,17 +14,26 @@ const opt = (name, fallback) => (args.includes(`--${name}`) ? args[args.indexOf(
 if (!dist) { console.error("usage: node tools/serve_pair.mjs <dist folder> [--minutes 20]"); process.exit(2); }
 const minutes = Number(opt("minutes", "20"));
 
+// Ben's desk is built for `localhost`, so that is the address to open, not 127.0.0.1.
 const children = [
-  ["ada", "127.0.0.1", opt("ada", "4731")],
-  ["ben", "127.0.0.1", opt("ben", "4732")],
-].map(([key, host, port]) => {
-  const child = spawn(process.execPath, [path.join(here, "official/serve_site.mjs"), path.join(dist, key), "--host", host, "--port", port], { stdio: ["ignore", "inherit", "inherit"] });
-  console.log(`${key}: http://${key === "ben" ? "localhost" : host}:${port}/`);
+  ["Ada", "ada", "127.0.0.1", opt("ada", "4731")],
+  ["Ben", "ben", "localhost", opt("ben", "4732")],
+].map(([name, key, openAs, port]) => {
+  const child = spawn(process.execPath, [path.join(here, "official/serve_site.mjs"), path.join(dist, key), "--host", "127.0.0.1", "--open-as", openAs, "--port", port], { stdio: ["ignore", "pipe", "inherit"] });
+  child.stdout.on("data", (line) => process.stdout.write(`${name}: ${line}`));
+  child.on("exit", (code) => {
+    if (!code) return;
+    console.error("Both desks stopped. If a port is taken, build for two other ports and pass them here:");
+    console.error("  npm run build -- --ada-origin http://127.0.0.1:4741 --ben-origin http://localhost:4742");
+    console.error("  node tools/serve_pair.mjs dist --ada 4741 --ben 4742");
+    stop(code);
+  });
   return child;
 });
 
-const stop = () => { for (const c of children) try { c.kill("SIGKILL"); } catch { /* already gone */ } process.exit(0); };
-process.on("SIGTERM", stop);
-process.on("SIGINT", stop);
+const stop = (code = 0) => { for (const c of children) try { c.kill("SIGKILL"); } catch { /* already gone */ } process.exit(code); };
+process.on("SIGTERM", () => stop());
+process.on("SIGINT", () => stop());
 process.on("exit", () => { for (const c of children) try { c.kill("SIGKILL"); } catch { /* already gone */ } });
-setTimeout(stop, minutes * 60_000);
+setTimeout(() => stop(), minutes * 60_000);
+console.log(`Both desks stop with Ctrl+C, or by themselves after ${minutes} minutes (--minutes 60 for longer).`);

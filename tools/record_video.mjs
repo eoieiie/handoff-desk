@@ -6,15 +6,13 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { startHarness, until, loadPlaywright, KEY, ROOT, OUTSIDE_LOOK } from "../tests/e2e/harness.mjs";
-import { startFakeModel } from "../tests/e2e/fake_model.mjs";
+import { startHarness, until, REFERENCE, ROOT, OUTSIDE_LOOK } from "../tests/e2e/harness.mjs";
 import { scripted, mode } from "../tests/e2e/script.mjs";
 
 const DIST = path.resolve(process.env.DESK_DIST ?? path.join(ROOT, "dist"));
 const OUT = path.resolve(process.env.VIDEO_OUT ?? path.join(ROOT, "tmp", "video"));
 const BASE = Number(process.env.E2E_PORT_BASE ?? 4761);
 const OUTSIDE_PORT = BASE + 8;
-const REFERENCE = path.resolve(ROOT, "..", "참고", "agentic-web");
 const SRC = path.join(REFERENCE, "examples", "harbor_tours_agentified");
 await fs.mkdir(OUT, { recursive: true });
 

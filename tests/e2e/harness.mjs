@@ -9,6 +9,8 @@ import { startFakeModel } from "./fake_model.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(here, "../..");
+/** A clone of the reference repository, next to this one or in AGENTIC_WEB_DIR. The outside site comes from it. */
+export const REFERENCE = path.resolve(process.env.AGENTIC_WEB_DIR ?? path.join(ROOT, "..", "agentic-web"));
 export const KEY = "sk-canary-handoff-desk-0001"; // never a real key: the check follows where it goes
 
 export async function loadPlaywright() {
@@ -16,7 +18,17 @@ export async function loadPlaywright() {
   for (const name of candidates) {
     try { return await import(name); } catch { /* try the next one */ }
   }
-  throw new Error("Playwright is not available. Run `npm i -D playwright && npx playwright install chromium`, or set PLAYWRIGHT_MODULE to its path.");
+  throw new Error("Playwright is not available. Run `npm install`, or set PLAYWRIGHT_MODULE to its path.");
+}
+
+/** Chromium for a check. It starts before any server does, so a missing browser ends the run with one line that says what to do. */
+export async function launchBrowser() {
+  const { chromium } = await loadPlaywright();
+  try { return await chromium.launch({ headless: true }); }
+  catch (error) {
+    if (/Executable doesn't exist/.test(String(error?.message))) throw new Error("Chromium is not installed for Playwright. Run `npx playwright install chromium` once.");
+    throw error;
+  }
 }
 
 async function waitUp(url, ms = 15000) {
@@ -45,33 +57,34 @@ async function assertServesThisBuild(dist, key, port) {
 }
 
 export async function startHarness({ dist, respond, ports = { ada: BASE, ben: BASE + 1, model: BASE + 2 } }) {
+  const browser = await launchBrowser();
   const children = [];
-  const serve = (key, port) => {
-    const child = spawn(process.execPath, [path.join(ROOT, "tools/official/serve_site.mjs"), path.join(dist, key), "--host", "127.0.0.1", "--port", String(port)], { stdio: "ignore" });
-    children.push(child);
-  };
-  serve("ada", ports.ada);
-  serve("ben", ports.ben);
-  const model = await startFakeModel({ port: ports.model, respond });
-  await waitUp(`http://127.0.0.1:${ports.ada}/agent-manifest.json`);
-  await waitUp(`http://127.0.0.1:${ports.ben}/agent-manifest.json`);
-  try {
-    await assertServesThisBuild(dist, "ada", ports.ada);
-    await assertServesThisBuild(dist, "ben", ports.ben);
-  } catch (error) { await model.close().catch(() => {}); for (const c of children) try { c.kill("SIGKILL"); } catch { /* gone */ } throw error; }
-  const { chromium } = await loadPlaywright();
-  const browser = await chromium.launch({ headless: true });
-  const urls = { ada: `http://127.0.0.1:${ports.ada}/`, ben: `http://localhost:${ports.ben}/`, model: `http://127.0.0.1:${ports.model}/v1` };
-  const leaks = [];
-  let closed = false;
+  let model = null, closed = false;
+  const stopServers = () => { for (const c of children) try { c.kill("SIGKILL"); } catch { /* gone */ } };
   const close = async () => {
     if (closed) return;
     closed = true;
     await browser.close().catch(() => {});
-    await model.close().catch(() => {});
-    for (const c of children) try { c.kill("SIGKILL"); } catch { /* gone */ }
+    await model?.close().catch(() => {});
+    stopServers();
   };
-  process.on("exit", () => { for (const c of children) try { c.kill("SIGKILL"); } catch { /* gone */ } });
+  process.on("exit", stopServers);
+  for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => process.exit(1));
+  const serve = (key, port) => {
+    const child = spawn(process.execPath, [path.join(ROOT, "tools/official/serve_site.mjs"), path.join(dist, key), "--host", "127.0.0.1", "--port", String(port)], { stdio: "ignore" });
+    children.push(child);
+  };
+  try {
+    serve("ada", ports.ada);
+    serve("ben", ports.ben);
+    model = await startFakeModel({ port: ports.model, respond });
+    await waitUp(`http://127.0.0.1:${ports.ada}/agent-manifest.json`);
+    await waitUp(`http://127.0.0.1:${ports.ben}/agent-manifest.json`);
+    await assertServesThisBuild(dist, "ada", ports.ada);
+    await assertServesThisBuild(dist, "ben", ports.ben);
+  } catch (error) { await close(); throw error; }
+  const urls = { ada: `http://127.0.0.1:${ports.ada}/`, ben: `http://localhost:${ports.ben}/`, model: `http://127.0.0.1:${ports.model}/v1` };
+  const leaks = [];
 
   /**
    * A fresh browser profile with one page. `withKey` saves a model setup for the tab the way a
