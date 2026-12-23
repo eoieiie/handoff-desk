@@ -59,7 +59,7 @@ export const BUILD = Object.freeze(${JSON.stringify({ commit, built_at: builtAt 
     await writeFile(page, (await readFile(page, "utf8")).replace(/<html\b/, `<html data-accent="${accent}"`));
   }
 
-  const m = manifest({ owner: me.name, key, peer, model, theme: ACCENTS[accent] });
+  const m = manifest({ owner: me.name, key, peer, theme: ACCENTS[accent] });
   await writeFile(path.join(dir, `${key}_desk.hocon`), deskHocon({ owner: me.name, key, peer, model }));
   await writeFile(path.join(dir, `ask_${key}.hocon`), askHocon({ owner: me.name, key, model }));
   await writeFile(path.join(dir, "links.json"), JSON.stringify({ version: 1, networks: { [`${key}_desk`]: {}, [`ask_${key}`]: {} } }, null, 2));

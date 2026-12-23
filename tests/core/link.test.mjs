@@ -80,7 +80,7 @@ test("TEXT-02g random payloads always open to themselves", async () => {
   }
 });
 
-// ---- 12/15 session 7: a link or a file keeps to a size when it is opened (judge 6 gaps) ----------------------
+// ---- a link or a file keeps to a size when it is opened ----------------------
 
 const rawDeflate = async (bytes) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
 const b64url = (bytes) => { let s = ""; for (const b of bytes) s += String.fromCharCode(b); return btoa(s).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, ""); };

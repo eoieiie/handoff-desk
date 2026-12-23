@@ -125,7 +125,7 @@ function emptyView(ctx) {
 
 // ---- a request that came in: the decision card ------------------------------------------------------------
 
-function checklist(ctx, item, checks) {
+function checklist(item, checks) {
   const lines = [];
   const add = (ok, text) => lines.push(h("li", { class: ok === true ? "ok" : ok === false ? "bad" : "info" }, h("i", { "aria-hidden": "true" }, ok === true ? "✓" : ok === false ? "!" : "·"), text));
   if (item.flags?.length) add(false, `The request itself holds ${item.flags.map((f) => f.label).join(", ")}.`);
@@ -150,7 +150,7 @@ function checklist(ctx, item, checks) {
   return h("ul", { class: "checks", "aria-label": "Checks" }, lines);
 }
 
-function optionBlock(ctx, item, o, i, extras) {
+function optionBlock(item, o, i, extras) {
   const rec = item.request.card.recommendation;
   const isRec = rec?.option === o.id;
   const chosen = extras.chosen === o.id;
@@ -297,7 +297,7 @@ function moreBlock(ctx, item, prepare) {
     h("details", { class: "fold small" }, h("summary", {}, "Decline"), h("div", { class: "edit" }, reason, btn("Decline with this reason", { onClick: () => ctx.act(() => ctx.desk.decline(item.id, reason.value, ctx.PERSON), "Declined.", item) }))));
 }
 
-function linkRow(ctx, label, getLink, released, how) {
+function linkRow(ctx, label, getLink, how) {
   const out = h("input", { type: "text", readOnly: true, "aria-label": label, value: "…" });
   getLink().then((l) => { out.value = l.link; out.dataset.length = String(l.link.length); });
   return h("div", { class: "linkbox" }, out,
@@ -324,7 +324,7 @@ function reveal(selector) {
   if (el.tagName === "DETAILS") el.open = true;
   el.scrollIntoView({ block: "start", behavior: "auto" });
 }
-function jumpRow(ctx, item) {
+function jumpRow(ctx) {
   const later = ctx.data.plan.later.length;
   return h("nav", { class: "jump", "aria-label": "Go to" },
     btn("Evidence", { class: "link", onClick: () => reveal("#evidence") }),
@@ -344,28 +344,28 @@ function incomingView(ctx, item) {
   const situation = h("p", { class: "situation" }, extras.situation_plain ?? card.situation);
   const checked = extras.already_checked?.length ? h("p", { class: "muted" }, `Already looked at: ${extras.already_checked.join("; ")}`) : null;
   const decidedWith = ["done", "declined"].includes(item.status) ? item.reply_out?.payload?.choice : null;
-  const options = h("div", { class: "options" }, card.options.map((o, i) => optionBlock(ctx, item, o, i, { ...extras, chosen: decidedWith, chosenLabel: "Your choice" })));
+  const options = h("div", { class: "options" }, card.options.map((o, i) => optionBlock(item, o, i, { ...extras, chosen: decidedWith, chosenLabel: "Your choice" })));
   const late = h("p", { class: "late" }, h("b", {}, "If this is late: "), card.if_late);
   const prepare = open && !item.draft ? btn("Get help preparing", { onClick: async () => { if (item.status === "new") await ctx.desk.accept(item.id, ctx.PERSON); ctx.say(`Prepare an answer to “${item.request.title}” (request ${item.id}).`); } }) : null;
   if (item.status === "approved") return h("section", { class: "panel card" }, head, situation, h("div", { class: "ready" }, inFlow(item, 2), h("h3", {}, `Reply ready: ${card.options.find((o) => o.id === item.approval.option)?.title ?? "your reply"}`),
     goesOut(item),
     h("p", { class: "muted" }, `Fingerprint ${item.reply_out.fp.slice(0, 8)}. It reaches ${r.from.name} only when you pass the link on.`),
-    linkRow(ctx, "Reply link", () => ctx.desk.getReplyLink(item.id), false, (l, how) => ctx.desk.releaseReply(item.id, ctx.PERSON, how).then((x) => (x.ok ? x : (toast(x.message), false)))),
+    linkRow(ctx, "Reply link", () => ctx.desk.getReplyLink(item.id), (l, how) => ctx.desk.releaseReply(item.id, ctx.PERSON, how).then((x) => (x.ok ? x : (toast(x.message), false)))),
     h("div", { class: "buttons" }, btn("Undo my choice", { onClick: () => ctx.act(() => ctx.desk.undoReply(item.id, ctx.PERSON), "Undone. Nothing left this desk.") }))));
   if (["done", "declined"].includes(item.status)) {
     const out = item.reply_out?.payload;
     return h("section", { class: "panel card" }, head, situation,
       h("div", { class: "ready" }, inFlow(item, 3), h("h3", {}, item.status === "declined" ? "You declined" : `You chose ${card.options.find((o) => o.id === out?.choice)?.title ?? ""}`),
         goesOut(item),
-        linkRow(ctx, "Reply link", () => ctx.desk.getReplyLink(item.id), true, (l, how) => ctx.desk.releaseReply(item.id, ctx.PERSON, how)),
+        linkRow(ctx, "Reply link", () => ctx.desk.getReplyLink(item.id), (l, how) => ctx.desk.releaseReply(item.id, ctx.PERSON, how)),
         h("div", { class: "buttons" }, btn("Send a correction", { onClick: () => ctx.act(() => ctx.desk.startCorrection(item.id, ctx.PERSON), "The first reply stays in the log. Decide again.") }))),
       options, materialBlock(item));
   }
   // When the checks have stopped the draft, that comes first: what is wrong, the two lines to compare, and the way out.
   const bar = decideBar(ctx, item, checks);
   const stopped = Boolean(checks?.locked);
-  return h("section", { class: "panel card" }, head, situation, stopped ? bar : null, checked, options, late, jumpRow(ctx, item), draftBlock(ctx, item, checks), stopped ? null : bar, moreBlock(ctx, item, prepare),
-    item.view.pending_tag ? undecidedBlock(ctx, item) : null, checklist(ctx, item, checks), materialBlock(item, item.draft ? null : "evidence"));
+  return h("section", { class: "panel card" }, head, situation, stopped ? bar : null, checked, options, late, jumpRow(ctx), draftBlock(ctx, item, checks), stopped ? null : bar, moreBlock(ctx, item, prepare),
+    item.view.pending_tag ? undecidedBlock(ctx, item) : null, checklist(item, checks), materialBlock(item, item.draft ? null : "evidence"));
 }
 
 // ---- a request that went out ---------------------------------------------------------------------------
@@ -376,7 +376,7 @@ function requestBody(ctx, item) {
   const reply = item.reply_in?.payload;
   const extras = reply?.status === "done" ? { chosen: reply.choice, chosenLabel: `${r.to.name}'s choice` } : {};
   return [h("p", { class: "situation" }, r.card.situation),
-    h("div", { class: "options" }, r.card.options.map((o, i) => optionBlock(ctx, { request: r }, o, i, extras))),
+    h("div", { class: "options" }, r.card.options.map((o, i) => optionBlock({ request: r }, o, i, extras))),
     h("p", { class: "late" }, h("b", {}, "If this is late: "), r.card.if_late),
     h("details", { class: "fold", open: waiting }, h("summary", {}, `Exactly what goes out · ${plural(r.attachments.length + 1, "text")}`), h("h4", {}, "Request"), h("p", { class: "material" }, r.text), r.attachments.map((a) => [h("h4", {}, a.name), h("p", { class: "material" }, a.text)]))];
 }
@@ -395,7 +395,7 @@ function outgoingView(ctx, item) {
       h("div", { class: "buttons" }, btn("Approve", { class: "primary", onClick: async () => { const x = await ctx.desk.approveOutgoing(item.id, ctx.PERSON, { override_reason: why.value }); if (!x.ok) return toast(x.message); toast("Approved. Copy the link when you are ready."); ctx.refresh(); } }), btn("Discard", { onClick: () => ctx.act(() => ctx.desk.discardOutgoing(item.id, ctx.PERSON), "Discarded.") })));
   } else if (!reply && ["approved", "sent"].includes(item.status)) {
     tail = h("div", { class: "ready" }, outFlow(item.status === "approved" ? 2 : 3), h("h3", {}, item.status === "approved" ? "Approved. The link is not copied yet" : `${item.release?.how === "file" ? "File saved" : "Link copied"}. Waiting for ${r.to.name}'s answer`),
-      linkRow(ctx, "Request link", () => ctx.desk.getOutgoingLink(item.id), item.status === "sent", (l, how) => ctx.desk.releaseOutgoing(item.id, ctx.PERSON, how)),
+      linkRow(ctx, "Request link", () => ctx.desk.getOutgoingLink(item.id), (l, how) => ctx.desk.releaseOutgoing(item.id, ctx.PERSON, how)),
       item.status === "approved" ? h("div", { class: "buttons" }, btn("Undo approval", { onClick: () => ctx.act(() => ctx.desk.undoOutgoing(item.id, ctx.PERSON), "Undone. Nothing left this desk.") })) : h("p", { class: "muted" }, `This desk cannot see whether ${r.to.name} got it; passing it on is yours. When ${r.to.name} answers, open the reply link here.`));
   } else if (reply) {
     const out = reply.status === "done" ? r.card.options.find((o) => o.id === reply.choice) : null;

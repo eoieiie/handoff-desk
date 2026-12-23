@@ -183,7 +183,7 @@ export const ACCENTS = Object.freeze({ blue: "#2f5bea", orange: "#c24800" });
 export const ACCENT = "blue";
 
 /** agent-manifest.json for one desk. */
-export function manifest({ owner, key, peer, model, theme = ACCENTS[ACCENT] }) {
+export function manifest({ owner, key, peer, theme = ACCENTS[ACCENT] }) {
   const askName = `ask_${key}`;
   return {
     brand: `${owner}'s Desk`,

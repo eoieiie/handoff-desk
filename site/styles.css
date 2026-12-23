@@ -254,11 +254,6 @@ body > dialog { border: 0; border-radius: var(--r-lg); background: var(--panel);
 body > dialog::backdrop { background: rgba(0, 0, 0, .45); }
 body > dialog h2 { margin: 0 0 12px; font: 700 1.2em var(--head); }
 body > dialog button { margin-right: 8px; }
-.assistant-review { width: 85%; max-width: 640px; max-height: 85vh; overflow: auto; padding: 24px; font: 15px var(--sans); }
-.assistant-review dl { display: grid; grid-template-columns: fit-content(40%) 1fr; gap: 4px 16px; margin: 12px 0; }
-.assistant-review dt { font-weight: 600; color: var(--muted); } .assistant-review dd { margin: 0; overflow-wrap: anywhere; }
-.assistant-review details { margin: 12px 0; } .assistant-review pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-.assistant-review .assistant-decline { background: var(--raise); color: inherit; }
 
 @media (max-width: 1200px) {
   .layout { grid-template-columns: 280px minmax(0, 1fr); }
@@ -309,7 +304,6 @@ body > dialog button { margin-right: 8px; }
   .optrow { grid-template-columns: auto auto minmax(0, 1fr); } .optrow > input[type="text"]:last-child { grid-column: 1 / -1; }
   .linkbox { grid-template-columns: 1fr 1fr; } .linkbox input { grid-column: 1 / -1; }
   .ledger li { grid-template-columns: 1fr; } .ledger li > .muted { grid-column: 1; }
-  .assistant-review dl { grid-template-columns: 1fr; gap: 0; } .assistant-review dd { margin-bottom: 8px; }
   #agent-app.ns-composed-app [data-ns-slot="chat"] { height: 520px; }
 }
 

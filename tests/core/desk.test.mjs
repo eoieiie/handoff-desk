@@ -623,7 +623,7 @@ test("EVID-02f a reference the sender keeps cannot make a reply count as answere
   assert.ok(["sent", "done"].includes(odd.item.status));
 });
 
-// ---- the send check reads what travels in the quotes, and the quotes in the sentence (12/14, judge 5 gaps) ----
+// ---- the send check reads what travels in the quotes, and the quotes in the sentence ----
 
 test("EVID-02h a passage in quotation marks in the draft's text must be in the request, even when the listed quotes are true", async () => {
   const w = await world();
@@ -669,7 +669,7 @@ test("PRIV-03i a personal detail that is only inside a quote leaves the desk onl
   assert.ok((await w.ada.ledger()).some((e) => e.type === "override" && e.data.why === "Hanna agreed to be named" && e.data.warnings === 1));
 });
 
-// ---- 12/15 session 7: what arrives in a reply is read as hard as what leaves (judge 6 gaps) ------------------
+// ---- what arrives in a reply is read as hard as what leaves ------------------
 
 async function arriveReply(patch) {
   const { encodeHandoff } = await import("../../src/core/link.mjs");
