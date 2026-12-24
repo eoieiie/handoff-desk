@@ -20,7 +20,7 @@ const arg = (name, fallback) => {
 export const DEFAULTS = {
   out: path.join(ROOT, "dist"),
   origins: { ada: "http://127.0.0.1:4731", ben: "http://localhost:4732" },
-  model: "openai/gpt-oss-20b:free",
+  model: "google/gemma-4-31b-it:free",
   review: { time: "21:00", cutoff: "20:30", minutes: 15, tz: "Asia/Seoul" },
 };
 const PEOPLE = { ada: { name: "Ada", id: "desk_ada" }, ben: { name: "Ben", id: "desk_ben" } };
