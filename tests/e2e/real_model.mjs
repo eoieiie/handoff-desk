@@ -12,6 +12,7 @@ import path from "node:path";
 import { startHarness, until, ROOT } from "./harness.mjs";
 import { scripted } from "./script.mjs";
 import { strictOk } from "./real_ok.mjs";
+import { OpenRouterConnect } from "../../runtime/openrouter-connect.js";
 
 const DRY = process.env.DRY === "1";
 const KEYFILE = process.env.OPENROUTER_KEY_FILE ?? path.join(os.homedir(), ".config", "openrouter_key");
@@ -98,7 +99,8 @@ function harvest(body) {
 }
 
 async function forward(body) {
-  const b = { ...body, model: MODEL, stream: false };
+  // The connected setup's model goes out as the page sends it: with its free fallbacks and low effort.
+  const b = { ...body, model: MODEL, stream: false, ...(MODEL === OpenRouterConnect.MODEL ? OpenRouterConnect.MODEL_OPTIONS : {}) };
   delete b.stream_options;
   const toolNames = new Set((body.tools ?? []).map((t) => t.function?.name));
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -150,6 +152,7 @@ async function forward(body) {
     const m = ch?.message ?? {};
     const u = j.usage ?? {};
     rec.fin = ch?.finish_reason ?? null;
+    rec.by = j.model ?? null; // the model that answered, which can be a fallback
     rec.tok = u.total_tokens ?? 0; rec.in = u.prompt_tokens ?? 0; rec.out = u.completion_tokens ?? 0;
     current.tokens += rec.tok;
     const content = Array.isArray(m.content) ? m.content.map((p) => p?.text ?? "").join("") : (m.content ?? "");
