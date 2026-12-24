@@ -1,7 +1,9 @@
 // llm.js — the LlmClient intrinsic: an OpenAI-compatible chat-completions client.
 // Changed by agentic-web. See README.md in this folder for what changed.
+// Also changed by Handoff Desk. See "Changes in Handoff Desk" at the end of README.md in this folder.
 
 import { assertModelForRouter, normalizeModelName } from "./model.js";
+import { OpenRouterConnect } from "./openrouter-connect.js";
 import { ProviderError } from "./provider-error.js";
 import { ProviderHttpError } from "./provider-http-error.js";
 
@@ -95,6 +97,10 @@ export class LlmClient {
     if (tools && tools.length) {
       body.tools = tools;
       body.tool_choice = "auto";
+    }
+    // The connected setup's model goes with free fallback models and low reasoning effort.
+    if (model === OpenRouterConnect.MODEL && hostOf(this.baseUrl) === "openrouter.ai") {
+      Object.assign(body, OpenRouterConnect.MODEL_OPTIONS);
     }
 
     try {

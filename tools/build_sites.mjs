@@ -10,6 +10,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { askHocon, deskHocon, manifest, VERCEL, BRIDGE_TOOLS, ACCENTS, ACCENT } from "./site_networks.mjs";
+import { OpenRouterConnect } from "../runtime/openrouter-connect.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const arg = (name, fallback) => {
@@ -20,7 +21,7 @@ const arg = (name, fallback) => {
 export const DEFAULTS = {
   out: path.join(ROOT, "dist"),
   origins: { ada: "http://127.0.0.1:4731", ben: "http://localhost:4732" },
-  model: "google/gemma-4-31b-it:free",
+  model: OpenRouterConnect.MODEL, // the panel sends only a model its provider lists
   review: { time: "21:00", cutoff: "20:30", minutes: 15, tz: "Asia/Seoul" },
 };
 const PEOPLE = { ada: { name: "Ada", id: "desk_ada" }, ben: { name: "Ben", id: "desk_ben" } };

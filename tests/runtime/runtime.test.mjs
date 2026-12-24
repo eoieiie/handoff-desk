@@ -5,6 +5,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Engine } from "../../runtime/engine.js";
+import { LlmClient } from "../../runtime/llm.js";
+import { OpenRouterConnect } from "../../runtime/openrouter-connect.js";
 import { FakeWeb } from "./fake_web.mjs";
 
 const { CALLER, PEER, ROUTER, PEER_ROUTER, KEY, REQUEST, agent, network, manifest } = Object.assign(FakeWeb, {
@@ -131,4 +133,29 @@ test("OAW-3.4-02 requests for public agent files carry no credentials", async ()
   const publicFiles = web.requests.filter((r) => /agent-manifest\.json$|\.network\.json$|links\.json$/.test(r.url));
   assert.ok(publicFiles.length > 0);
   for (const r of publicFiles) assert.equal(r.credentials, "omit", `${r.url} was fetched with credentials ${r.credentials}`);
+});
+
+test("a connected OpenRouter setup sends free fallback models and low reasoning effort, and a model the visitor picks is sent alone", async () => {
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response('data: {"model":"m","choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+  };
+  try {
+    const messages = [{ role: "user", content: "hi" }];
+    const openRouter = new LlmClient({ baseUrl: OpenRouterConnect.ROUTER, apiKey: KEY });
+    await openRouter.chat({ model: OpenRouterConnect.MODEL, messages });
+    await openRouter.chat({ model: "google/gemma-4-31b-it", messages });
+    await new LlmClient({ baseUrl: "https://router.example/v1", apiKey: KEY }).chat({ model: OpenRouterConnect.MODEL, messages });
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  const { MODEL, MODEL_OPTIONS } = OpenRouterConnect;
+  assert.deepEqual(sent.map(({ model, models, reasoning }) => ({ model, models, reasoning })), [
+    { model: MODEL, ...MODEL_OPTIONS },
+    { model: "google/gemma-4-31b-it", models: undefined, reasoning: undefined },
+    { model: MODEL, models: undefined, reasoning: undefined },
+  ]);
+  assert.ok([MODEL, ...MODEL_OPTIONS.models].every((id) => id.endsWith(":free")), "a connected setup must stay free");
 });

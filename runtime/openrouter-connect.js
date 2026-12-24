@@ -1,5 +1,6 @@
 // openrouter-connect.js — the "Connect with OpenRouter" sign-in.
 // Added by agentic-web. See README.md in this folder.
+// Changed by Handoff Desk. See "Changes in Handoff Desk" at the end of README.md in this folder.
 //
 // OpenRouter's sign-in (OAuth with PKCE) gives this page a key for the visitor's own
 // OpenRouter account, so the visitor does not copy and paste one. Sites need no app
@@ -32,7 +33,20 @@ export class OpenRouterConnect {
    * The model a connected setup uses. It is free and makes tool calls, and its free
    * provider does not train on prompts. The visitor can pick another one in the panel.
    */
-  static MODEL = "google/gemma-4-31b-it:free";
+  static MODEL = "z-ai/glm-5.3:free";
+
+  /**
+   * What llm.js adds to a request for MODEL. A model the visitor picks is sent alone.
+   *
+   * `models` are the free models OpenRouter tries next, in this order, when MODEL is
+   * rate-limited or down. Their free providers do not train on prompts either. MODEL
+   * reasons at its highest effort unless told otherwise, which is slow for a message that
+   * stops starting agents after 90 seconds, so `reasoning` asks for its lowest.
+   */
+  static MODEL_OPTIONS = {
+    models: ["recursive/flint-v1.1:free", "google/gemma-4-31b-it:free"],
+    reasoning: { effort: "low" },
+  };
 
   /**
    * Every OpenRouter API key starts with this.
