@@ -135,7 +135,7 @@ test("OAW-3.4-02 requests for public agent files carry no credentials", async ()
   for (const r of publicFiles) assert.equal(r.credentials, "omit", `${r.url} was fetched with credentials ${r.credentials}`);
 });
 
-test("a connected OpenRouter setup sends free fallback models and low reasoning effort, and a model the visitor picks is sent alone", async () => {
+test("a connected OpenRouter setup sends a free fallback model, puts a slow one last and asks for low reasoning effort, and a model the visitor picks is sent alone", async () => {
   const sent = [];
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
@@ -152,10 +152,11 @@ test("a connected OpenRouter setup sends free fallback models and low reasoning 
     globalThis.fetch = realFetch;
   }
   const { MODEL, MODEL_OPTIONS } = OpenRouterConnect;
-  assert.deepEqual(sent.map(({ model, models, reasoning }) => ({ model, models, reasoning })), [
+  assert.deepEqual(sent.map(({ model, models, provider, reasoning }) => ({ model, models, provider, reasoning })), [
     { model: MODEL, ...MODEL_OPTIONS },
-    { model: "google/gemma-4-31b-it", models: undefined, reasoning: undefined },
-    { model: MODEL, models: undefined, reasoning: undefined },
+    { model: "google/gemma-4-31b-it", models: undefined, provider: undefined, reasoning: undefined },
+    { model: MODEL, models: undefined, provider: undefined, reasoning: undefined },
   ]);
   assert.ok([MODEL, ...MODEL_OPTIONS.models].every((id) => id.endsWith(":free")), "a connected setup must stay free");
+  assert.deepEqual(MODEL_OPTIONS.provider, { sort: { by: "throughput", partition: "none" }, preferred_max_latency: 8 });
 });

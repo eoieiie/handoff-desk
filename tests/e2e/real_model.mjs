@@ -99,7 +99,7 @@ function harvest(body) {
 }
 
 async function forward(body) {
-  // The connected setup's model goes out as the page sends it: with its free fallbacks and low effort.
+  // The connected setup's model goes out as the page sends it: with its free fallback and low effort.
   const b = { ...body, model: MODEL, stream: false, ...(MODEL === OpenRouterConnect.MODEL ? OpenRouterConnect.MODEL_OPTIONS : {}) };
   delete b.stream_options;
   const toolNames = new Set((body.tools ?? []).map((t) => t.function?.name));

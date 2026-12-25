@@ -38,13 +38,16 @@ export class OpenRouterConnect {
   /**
    * What llm.js adds to a request for MODEL. A model the visitor picks is sent alone.
    *
-   * `models` are the free models OpenRouter tries next, in this order, when MODEL is
-   * rate-limited or down. Their free providers do not train on prompts either. MODEL
-   * reasons at its highest effort unless told otherwise, which is slow for a message that
-   * stops starting agents after 90 seconds, so `reasoning` asks for its lowest.
+   * `models` names the free model OpenRouter turns to when MODEL is rate-limited or down.
+   * Its free provider does not train on prompts either. A message stops starting agents
+   * after 90 seconds, so the other two fields keep it quick. `provider` tries the faster
+   * of the two first and leaves one whose first token lately took over 8 seconds for last:
+   * MODEL's takes 2 to 4 seconds on a good day and about 20 on a slow one. `reasoning` asks
+   * MODEL for its lowest effort, since it reasons at its highest unless told otherwise.
    */
   static MODEL_OPTIONS = {
-    models: ["recursive/flint-v1.1:free", "google/gemma-4-31b-it:free"],
+    models: ["recursive/flint-v1.1:free"],
+    provider: { sort: { by: "throughput", partition: "none" }, preferred_max_latency: 8 },
     reasoning: { effort: "low" },
   };
 

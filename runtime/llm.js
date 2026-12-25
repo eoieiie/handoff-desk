@@ -98,7 +98,7 @@ export class LlmClient {
       body.tools = tools;
       body.tool_choice = "auto";
     }
-    // The connected setup's model goes with free fallback models and low reasoning effort.
+    // The connected setup's model goes with a free fallback model and low reasoning effort.
     if (model === OpenRouterConnect.MODEL && hostOf(this.baseUrl) === "openrouter.ai") {
       Object.assign(body, OpenRouterConnect.MODEL_OPTIONS);
     }
