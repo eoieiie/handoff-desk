@@ -226,3 +226,4 @@ These edits are ours, on top of the copy listed in `SOURCE.md`. Each is covered 
 - `engine.js` treats a consent hook that returns anything but `"allow"` or `"always"` as a decline. The first copy treated no answer as allow (OAW-3.2-04).
 - `kernel.js` `validateNetwork` reports two agents with the same name as an error before any model call (OAW-3.1-01).
 - `openrouter-connect.js` starts a connected setup on `z-ai/glm-5.3:free`. With that model only, `llm.js` asks for low reasoning effort and names a second free model, which OpenRouter uses when the first is rate-limited or down, or when its first token has lately taken over 8 seconds. A model the visitor picks is sent alone. `tools/build_sites.mjs` writes the same model into the networks.
+- `otari-connect.js` signs in to Otari on `api.otari.ai`, as the official runtime does since commit d99f010 (2026-12-20). otari.ai no longer serves the two sign-in addresses the first copy used.
