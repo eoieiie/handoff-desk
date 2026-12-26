@@ -666,7 +666,7 @@ test("PRIV-03i a personal detail that is only inside a quote leaves the desk onl
   await w.ada.editDraft(id, { evidence: [goodDraft().evidence[0], note] }, Ada);
   const sent = await w.ada.chooseOption(id, "a", Ada, { override_reason: "Hanna agreed to be named" });
   assert.equal(sent.ok, true);
-  assert.ok((await w.ada.ledger()).some((e) => e.type === "override" && e.data.why === "Hanna agreed to be named" && e.data.warnings === 1));
+  assert.ok((await w.ada.ledger()).some((e) => e.type === "override" && e.data.why === "Hanna agreed to be named" && e.data.warnings === 2));
 });
 
 // ---- what arrives in a reply is read as hard as what leaves ------------------

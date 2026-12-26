@@ -30,6 +30,11 @@ test("PRIV-03e the intake refuses a request with personal details and never repe
   assert.ok(!JSON.stringify(r).includes("415") && !JSON.stringify(r).includes("example.com"));
   const inAttachment = await prepareHandoff(intakeArgs({ attachments: [{ name: "n.txt", text: "card 4242 4242 4242 4242" }] }), intakeFor(), env());
   assert.equal(inAttachment.reason, "private");
+  // The public intake says it refuses street addresses (site/bridge/bridge-actions.js, intake_rules).
+  const street = await prepareHandoff(intakeArgs({ text: "Please send the keys to 12 Elm Street before the visit." }), intakeFor(), env());
+  assert.equal(street.reason, "private");
+  assert.deepEqual(street.findings.map((f) => f.kind), ["street"]);
+  assert.ok(!JSON.stringify(street).includes("Elm"));
 });
 
 test("RVW-01c a request sent after the cutoff is answered with tomorrow's review; before it, tonight's", async () => {

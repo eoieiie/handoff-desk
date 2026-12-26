@@ -73,14 +73,16 @@ test("PRIV-03i a personal word or detail inside a listed quote is a warning, wit
   const note = { kind: "quote", source: "reference:home-notes.txt", text: "Backup venue: Hanna Berg's flat at Elm Street 4, free on 12 March." };
   const plain = runChecks({ text: "Harbor Hall fits.", evidence: [trueQuote, note], sources, privateWords: ["Hanna Berg"] });
   assert.equal(plain.privacy.length, 0, "the sentence holds nothing");
-  assert.deepEqual(plain.quotePrivacy.map((f) => [f.kind, f.quote, f.part]), [["word", 1, "text"]]);
+  assert.deepEqual(plain.quotePrivacy.map((f) => [f.kind, f.quote, f.part]), [["word", 1, "text"], ["street", 1, "text"]]);
   assert.ok(!JSON.stringify(plain.quotePrivacy).includes("Hanna"), "a finding never repeats the text");
-  assert.equal(plain.warnings, 1);
+  assert.equal(plain.warnings, 2);
   assert.equal(plain.locked, false, "a warning is not a hard stop");
   assert.equal(plain.ok, false);
-  assert.match(summarizeChecks(plain), /1 personal detail in a quote/);
-  // Without the owner's word, the same quote is fine; an email address is found without any word.
-  assert.equal(runChecks({ text: "Harbor Hall fits.", evidence: [trueQuote, note], sources }).quotePrivacy.length, 0);
+  assert.match(summarizeChecks(plain), /2 personal details in a quote/);
+  // Without the owner's word the name is fine; a street address and an email address are found without any word.
+  const flat = { kind: "quote", source: "reference:home-notes.txt", text: "Backup venue: Hanna Berg's flat" };
+  assert.equal(runChecks({ text: "Harbor Hall fits.", evidence: [trueQuote, flat], sources }).quotePrivacy.length, 0);
+  assert.deepEqual(runChecks({ text: "Harbor Hall fits.", evidence: [trueQuote, note], sources }).quotePrivacy.map((f) => f.kind), ["street"]);
   const mail = { kind: "quote", source: "reference:home-notes.txt", text: "Write to hanna.berg@mail.example." };
   assert.deepEqual(runChecks({ text: "Harbor Hall fits.", evidence: [trueQuote, mail], sources }).quotePrivacy.map((f) => f.kind), ["email"]);
   // The name of the source travels with the quote too.

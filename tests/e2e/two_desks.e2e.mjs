@@ -321,7 +321,7 @@ test("a received request: a personal word that is only inside a quote asks for a
   await ada.page.getByText(/Draft reply to Ben/).waitFor({ timeout: 40000 });
   await ada.page.getByText(/Checked by the second assistant/).waitFor();
   assert.match(await ada.page.locator("#stage").innerText(), /2 of 2 quotes are in the request/, "both quotes are true");
-  assert.match(await ada.page.locator("#stage").innerText(), /1 personal detail in the draft, some in a quote/);
+  assert.match(await ada.page.locator("#stage").innerText(), /2 personal details in the draft, some in a quote/);
   assert.match(await ada.page.locator(".draft-fold").innerText(), /It holds a personal detail/);
   // The first choice is held until the person says why; nothing was made from the draft.
   await ada.page.getByRole("button", { name: /^Choose A · Harbor Hall/ }).click();

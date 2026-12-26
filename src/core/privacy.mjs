@@ -1,4 +1,4 @@
-// Private details in text that is about to leave a desk: contact data, ID and card numbers,
+// Private details in text that is about to leave a desk: contact data, street addresses, ID and card numbers,
 // keys, and the words the desk owner marked as personal. Plain code, no model.
 // scan() marks them; it never removes anything. The receiver keeps the original (PRIV-01).
 
@@ -55,6 +55,24 @@ const isPhone = (raw) => {
   return false;
 };
 
+// Street addresses: a house number together with a named street, on one line. A street name alone,
+// or a number next to an ordinary word, is not an address.
+const MONTH = "(?:January|February|March|April|May|June|July|August|September|October|November|December)";
+const NAME = "(?:\\p{Lu}[\\p{L}'’.-]*|\\d{1,3}(?:st|nd|rd|th))";
+const STREET_PATTERNS = [
+  // 12 Elm Street, 221B Baker St, 1600 Pennsylvania Ave
+  new RegExp(`(?<![\\p{L}\\p{N}.,:/#$€£-])\\d{1,5}[A-Za-z]?,? (?!${MONTH} St\\b)(?:${NAME} ){1,3}(?<!\\b(?:Google|One) )(?:Street|St|Road|Rd|Avenue|Ave|Boulevard|Blvd|Lane|Ln|Drive|Terrace|Highway|Hwy)(?![\\p{L}\\p{N}])`, "gu"),
+  // Elm Street 4, and not "Wall Street 2027" or "Elm Street 4 March"
+  new RegExp(`(?<![\\p{L}\\p{N}])(?!The (?:Street|Road|Avenue|Boulevard))(?:${NAME} ){1,3}(?:Street|Road|Avenue|Boulevard),? (?!(?:19|20)\\d{2}(?!\\d))\\d{1,4}[A-Za-z]?(?![\\p{L}\\p{N}%:/-]|[.,]\\d| ${MONTH})`, "gu"),
+  // Hauptstraße 12, Berliner Straße 12, Hauptstr. 12
+  /(?<![\p{L}\p{N}])(?:\p{Lu}[\p{L}-]*(?:straße|strasse|str\.)|\p{Lu}[\p{L}-]* (?:Straße|Strasse|Str\.)) \d{1,4}[A-Za-z]?(?![\p{L}\p{N}%:/-]|[.,]\d)/gu,
+  // 12 rue de Rivoli
+  /(?<![\p{L}\p{N}.,:/#$€£-])\d{1,4}(?: bis| ter)?,? [Rr]ue (?:(?:de la|de|du|des) |de l['’]|d['’])?\p{Lu}[\p{L}'’-]*/gu,
+  // 서울 강남구 테헤란로 152, 경기도 안산시 상록구 한양대학로 55, 테헤란로8길 12
+  /(?<![\p{L}\p{N}])(?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주|[가-힣]{2,6}[시도군구])[가-힣]* (?:[가-힣]{1,6}[시군구읍면] ){0,2}[가-힣]{2,10}[로길](?:\d{1,4}(?:번)?길)? ?\d{1,4}(?:-\d{1,4})?(?![\p{L}\p{N}%:/.-])/gu,
+  /(?<![\p{L}\p{N}])[가-힣]{2,10}로\d{1,4}(?:번)?길 \d{1,4}(?:-\d{1,4})?(?![\p{L}\p{N}%:/.-])/gu,
+];
+
 function add(found, kind, label, match, offset = 0) {
   found.push({ kind, label, start: match.index + offset, end: match.index + offset + match[0].length, text: match[0] });
 }
@@ -86,6 +104,7 @@ export function scan(text, { privateWords = [] } = {}) {
   for (const m of source.matchAll(/(?<![\w@$.,-])[+(]?\d[\d\s().-]{7,18}\d(?![\w.,-]*\d)/g)) {
     if (isPhone(m[0].trim())) add(found, "phone", "a phone number", m);
   }
+  for (const re of STREET_PATTERNS) for (const m of source.matchAll(re)) add(found, "street", "a street address", m);
   for (const word of privateWords) {
     const w = String(word).trim();
     if (w.length < 2) continue;
