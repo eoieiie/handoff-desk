@@ -20,6 +20,8 @@ test("PRIV-03a contact details, IDs, cards, accounts and keys are marked", () =>
     "Meet at 12 Elm Street, Springfield", "Send it to 221B Baker St.", "1600 Pennsylvania Ave NW", "at 350 5th Avenue", "7 Old Mill Road",
     "Her flat at Elm Street 4, free on 12 March", "Abbey Road 3", "Hauptstraße 12, Berlin", "Berliner Straße 12a", "Hauptstr. 12", "12 rue de Rivoli, Paris",
     "서울 강남구 테헤란로 152 3층", "경기도 안산시 상록구 한양대학로 55", "테헤란로8길 12, 2층",
+    "12 Harbor Court, Boston", "Bring it to 5 Market Way before noon", "9 Sutton Place", "10 Trafalgar Square London", "1 Infinite Parkway.",
+    "한양대학로 55", "주소는 한양대학로 55입니다", "내일 한양대학로 55에서 만나요.", "테헤란로 152로 와 주세요", "충장로 12-3.", "서울 중구 을지로 30", "경기도 양평군 양서면 북한강로 89",
   ];
   for (const text of streets) assert.deepEqual(kinds(text), ["street"], text);
 });
@@ -31,6 +33,9 @@ test("PRIV-03b ordinary numbers are not marked", () => {
     "The year 2027 and 2028", "Invoice 000123456", "Quote #20260105 attached", "Capacity 40 and 400 deposit", "Phone numbers are private",
     "Two halls on Elm Street", "Wall Street 2027 outlook", "Elm Street 4 March viewing", "17 March St Patrick's party", "The Road 2 is a film", "2 Google Drive links",
     "3 options\nMain Street hall", "Harbor Hall, 400 EUR, refund until 14 February", "추가로 3명, 별도로 2", "앞으로 3 일 안에", "다시 새로 3", "서울 강남구 회의실 2",
+    "총으로 55명", "총으로 55", "a one way 2 day trip", "A One Way 2 day trip", "3 Supreme Court rulings", "2 Food Court tables", "1 Easy Way to save", "2 First Place ribbons",
+    "Day 2 Centre Court, 3 pm", "Harbor Court 4 is free", "On 12 March Harbor Court opens", "In 2026 Union Square reopens", "At 5 Union Square will close", "2 Milky Way posters",
+    "반드시 별도로 2", "서울 별도로 2", "순서대로 3, 예정대로 55", "회의로 55", "이동경로 3", "등산로 2", "산책로 3 곳", "중앙로 3개 차로", "중앙로 2027 계획", "가는 길 2", "둘레길 3코스", "서울로 3", "아폴로 11",
   ];
   for (const text of fine) assert.deepEqual(scan(text), [], text);
 });

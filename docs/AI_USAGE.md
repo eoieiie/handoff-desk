@@ -9,4 +9,4 @@ Handoff Desk was built with an AI coding assistant (the Aside agent, on Anthropi
 
 At run time the desk uses a model only through the visitor's own key (bring your own key, in the browser). Every check that decides what may leave is plain code, so the same input gives the same answer with any model, or with none.
 
-The reference runtime in `runtime/` is the competition's Apache-2.0 code with three small changes, listed in `runtime/README.md`.
+The reference runtime in `runtime/` is the competition's Apache-2.0 code with five changes, listed in `runtime/README.md`.

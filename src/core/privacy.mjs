@@ -68,10 +68,33 @@ const STREET_PATTERNS = [
   /(?<![\p{L}\p{N}])(?:\p{Lu}[\p{L}-]*(?:straße|strasse|str\.)|\p{Lu}[\p{L}-]* (?:Straße|Strasse|Str\.)) \d{1,4}[A-Za-z]?(?![\p{L}\p{N}%:/-]|[.,]\d)/gu,
   // 12 rue de Rivoli
   /(?<![\p{L}\p{N}.,:/#$€£-])\d{1,4}(?: bis| ter)?,? [Rr]ue (?:(?:de la|de|du|des) |de l['’]|d['’])?\p{Lu}[\p{L}'’-]*/gu,
-  // 서울 강남구 테헤란로 152, 경기도 안산시 상록구 한양대학로 55, 테헤란로8길 12
-  /(?<![\p{L}\p{N}])(?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주|[가-힣]{2,6}[시도군구])[가-힣]* (?:[가-힣]{1,6}[시군구읍면] ){0,2}[가-힣]{2,10}[로길](?:\d{1,4}(?:번)?길)? ?\d{1,4}(?:-\d{1,4})?(?![\p{L}\p{N}%:/.-])/gu,
-  /(?<![\p{L}\p{N}])[가-힣]{2,10}로\d{1,4}(?:번)?길 \d{1,4}(?:-\d{1,4})?(?![\p{L}\p{N}%:/.-])/gu,
+  // 12 Harbor Court, 5 Market Way. These words have other uses ("3 Supreme Court rulings", "1 Easy Way to
+  // save"), so the number must not count something else and the next word must not carry on the phrase.
+  new RegExp(`(?<![\\p{L}\\p{N}.,:/#$€£-])(?<!\\b(?:[Dd]ay|[Rr]oom|[Tt]able|[Gg]ate|[Oo]ption|[Cc]hoice|[Ll]evel|[Ff]loor|[Pp]hase|[Pp]art|[Ss]tep|[Ww]eek|[Rr]ound|[Pp]age|[Ii]tem|[Ll]ot|[Ss]tage|[Vv]enue|[Hh]all|[Pp]lan|[Vv]ersion|[Cc]ourt) )(?!(?:19|20)\\d{2} )\\d{1,5}[A-Za-z]? (?!${MONTH} )(?:(?!(?:Supreme|High|District|Federal|Tennis|Food|Milky|First|Second|Third|Last|Easy|Best|Better|Right|Only|New|Simple|The|This|That|One|No|Google) )${NAME} ){1,3}(?:Court|Ct|Way|Place|Pl|Square|Sq|Parkway|Pkwy|Crescent|Circle)(?![\\p{L}\\p{N}])(?=$|[^ ]| \\p{Lu}| (?:before|after|by|at|on|and|or|for|from|in|is|until|near|with|where|when|if|today|tonight|tomorrow)\\b)`, "gu"),
 ];
+
+// Korean road addresses: 한양대학로 55, 테헤란로8길 12, 서울 중구 을지로 30.
+// "로" is also a particle ("별도로 2", "총으로 55명"). The particle never follows a final consonant other
+// than ㄹ without "으", so 한양대학로 and 테헤란로 can only be names. Any other name needs its city and district.
+const KO_ROAD = /(?<![\p{L}\p{N}])((?:[가-힣]{2,7} ){0,4})([가-힣]{2,10}[로길])(\d{1,4}번?길)? ?(?!(?:19|20)\d{2}(?!\d))\d{1,4}(?:-\d{1,4})?(?![\p{N}%:/-]|[.,]\d)(?:(?=(?:에서|에|으로|로|까지|번지|입니다|이고|이며|이에요)(?!\p{L}))|(?!\p{L}| (?:명|개|건|곳|번|대|층|시|일|월|년|원|분|차로|호선|코스)(?!\p{L})))/gu;
+const KO_PROVINCE = /^(?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)(?:시|도|특별시|광역시|특별자치시|특별자치도)?$/;
+const KO_CITY = /^(?!반드시$|.*친구$)[가-힣]{1,4}[시군구]$/;
+const KO_NOT_ROAD = /(?:으로|별도로|추가로|새로|서로|바로|따로|그대로|반대로|제대로|경로|통로|항로|산책로|등산로|탐방로|진입로|진출로|보행로|용광로|신작로|진로)$/;
+
+function koreanStreet(m) {
+  const words = m[1].trim().split(" ").filter(Boolean);
+  const name = m[2];
+  if (KO_NOT_ROAD.test(name)) return null;
+  let from = words.length;
+  while (from > 0 && (/^[가-힣]{1,5}[읍면]$/.test(words[from - 1]) || KO_CITY.test(words[from - 1]) || KO_PROVINCE.test(words[from - 1]))) from--;
+  const region = words.slice(from);
+  const placed = region.some((w) => KO_CITY.test(w)) && region.length >= 2;
+  const last = (name.charCodeAt(name.length - 2) - 0xac00) % 28;
+  const onlyAName = name.endsWith("로") && name.length >= 3 && last !== 0 && last !== 8;
+  if (!placed && !onlyAName && !(name.endsWith("로") && m[3])) return null;
+  const skip = words.slice(0, from).reduce((n, w) => n + w.length + 1, 0);
+  return Object.assign([m[0].slice(skip)], { index: m.index + skip });
+}
 
 function add(found, kind, label, match, offset = 0) {
   found.push({ kind, label, start: match.index + offset, end: match.index + offset + match[0].length, text: match[0] });
@@ -105,6 +128,10 @@ export function scan(text, { privateWords = [] } = {}) {
     if (isPhone(m[0].trim())) add(found, "phone", "a phone number", m);
   }
   for (const re of STREET_PATTERNS) for (const m of source.matchAll(re)) add(found, "street", "a street address", m);
+  for (const m of source.matchAll(KO_ROAD)) {
+    const road = koreanStreet(m);
+    if (road) add(found, "street", "a street address", road);
+  }
   for (const word of privateWords) {
     const w = String(word).trim();
     if (w.length < 2) continue;

@@ -68,7 +68,7 @@ An assistant's tools are read tools and tools that prepare. The test `GATE-02` c
 ```
 src/core/     desk, checks, handoff, link, ledger, review, card: plain JavaScript, no model
 site/         the desk's page, its actions and the public intake bridge
-runtime/      the reference browser runtime with three small fixes (runtime/README.md)
+runtime/      the reference browser runtime with five changes (runtime/README.md)
 tools/        build, static checker, local server for the two desks
 tests/        rule-numbered tests (core, conformance, runtime) and a browser run (e2e)
 ```
@@ -76,7 +76,7 @@ tests/        rule-numbered tests (core, conformance, runtime) and a browser run
 ## Tests
 
 ```sh
-npm run check                     # 130 unit, conformance and runtime tests, no install step
+npm run check                     # 131 unit, conformance and runtime tests, no install step
 
 npm install                       # once, for the browser run
 npx playwright install chromium   # once: the browser it drives
