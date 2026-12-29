@@ -108,10 +108,6 @@ node tools/build_sites.mjs --out dist --ada-origin https://ada.example --ben-ori
 
 Each folder in `dist/` is a complete static site. Its `vercel.json` carries the response headers a published site needs: cross-origin reads of the public files, and a locked-down worker.
 
-## Built with AI
-
-An AI coding assistant wrote most of the code and tests from the author's design and rules. The author set the direction and decides what is published. Details: `docs/AI_USAGE.md`.
-
 ## License
 
 Apache-2.0. The browser runtime in `runtime/` comes from cognizant-ai-labs/agentic-web (Apache-2.0); see `runtime/SOURCE.md`.
